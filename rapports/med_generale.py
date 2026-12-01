@@ -44,6 +44,7 @@ import calendar
 from datetime import date
 
 from .fiche import ranger_selon_fiche
+from .nutrition import tableau_nutrition
 from .periode import nom_du_mois
 
 DEPARTEMENT_CODE = 'medg'
@@ -259,12 +260,14 @@ def collecter_med_generale(annee, mois):
     (calculer_rapport_med_generale) et le rapport SIG (sig.py), qui ne
     diffèrent que par leur présentation.
 
-    Retourne {'pathos', 'patho_grilles', 'activites', 'milda'} :
+    Retourne {'pathos', 'patho_grilles', 'activites', 'milda', 'visites_consultations'} :
     * pathos : {catégorie: [Pathologie triées par pk]} ;
     * patho_grilles : {pk: {'grille': tranche → {F, M}, 'grille_ist': tranche
       IST → {F, M}, 'referes': {F, M}}} ;
     * activites : {indicateur: tranche → {F, M}} ;
-    * milda : {'eligibles': {F, M}, 'recus': {F, M}}.
+    * milda : {'eligibles': {F, M}, 'recus': {F, M}} ;
+    * visites_consultations : [{patient, date, refere}] des visites comptées
+      dans « Nombre de consultations ».
     """
     from patients.models import Patient, Pathologie, RegistreCuratif
 
@@ -293,6 +296,8 @@ def collecter_med_generale(annee, mois):
         'assures': _nouvelle_grille(),
     }
     milda = {'eligibles': {'F': 0, 'M': 0}, 'recus': {'F': 0, 'M': 0}}
+    # Visites comptées dans « Nombre de consultations » (tableau État nutritionnel).
+    visites_consultations = []
 
     registres = RegistreCuratif.objects.filter(
         rdv__departement__code=DEPARTEMENT_CODE, rdv__date_heure__date__range=periode,
@@ -314,10 +319,11 @@ def collecter_med_generale(annee, mois):
         type_visite = d.get('cur_type_visite')
         if type_visite == 'consultant':
             activites['consultants'][bracket][sexe] += 1
+        refere = d.get('cur_issue_consultation') == 'refere_externe'
         if type_visite in ('consultant', 'controle'):
             activites['consultations'][bracket][sexe] += 1
+            visites_consultations.append({'patient': patient, 'date': date_visite, 'refere': refere})
 
-        refere = d.get('cur_issue_consultation') == 'refere_externe'
         if refere:
             activites['referes'][bracket][sexe] += 1
 
@@ -353,7 +359,8 @@ def collecter_med_generale(annee, mois):
             activites['nouveaux_clients'][bracket][patient.sexe] += 1
 
     return {'pathos': pathos, 'patho_grilles': patho_grilles,
-            'activites': activites, 'milda': milda}
+            'activites': activites, 'milda': milda,
+            'visites_consultations': visites_consultations}
 
 
 def calculer_rapport_med_generale(annee, mois):
@@ -422,6 +429,8 @@ def calculer_rapport_med_generale(annee, mois):
         'ist': ist_lignes,
         'epidemiologie': epidemiologie,
         'milda': milda,
+        # Même liste de visites que la ligne « Nombre de consultations ».
+        'nutrition': tableau_nutrition(donnees['visites_consultations'], avec_fe=False, avec_fa=False),
         # Sections D et E : pas de champ dans le registre curatif, cases vides à remplir à la main.
         'vih_lignes': VIH_LIGNES,
         'vbg_lignes': VBG_LIGNES,

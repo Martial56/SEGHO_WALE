@@ -16,6 +16,7 @@ from datetime import date
 
 from django.db.models import Min
 
+from .nutrition import tableau_nutrition
 from .periode import nom_du_mois
 
 # Clés sans tiret (les templates Django ne peuvent pas faire de lookup
@@ -322,4 +323,10 @@ def calculer_rapport_maternite(annee, mois):
         'depistage_conjoint': depistage_conjoint,
         'seropositives_accouchees': seropositives_accouchees,
         'arv_nne_72h': arv_nne_72h,
+        # Même liste de visites que « Nombre de consultations prénatales » :
+        # toutes des femmes enceintes (F.E) ; pas de champ « référé » en CPN.
+        'nutrition': tableau_nutrition(
+            ({'patient': rdv.patient, 'date': rdv.date_heure, 'fe': True}
+             for rdv in rdv_cpn_periode.select_related('patient')),
+            avec_fa=False, avec_referes=False),
     }

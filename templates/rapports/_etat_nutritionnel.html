@@ -1,0 +1,41 @@
+{% comment %}
+Tableau « ÉTAT NUTRITIONNEL » (fiche Service de nutrition), commun aux rapports
+Maternité et Médecine générale. Contexte : `nutrition` (rapports/nutrition.py).
+Une cellule à None s'affiche vide, à compléter à la main.
+{% endcomment %}
+<style>
+table.rn-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; font-size: 9.5px; }
+table.rn-table th, table.rn-table td {
+  border: 1px solid #333; padding: 2px 3px; text-align: center; vertical-align: middle; min-width: 22px;
+}
+table.rn-table th { font-weight: 600; }
+table.rn-table td.rn-label { text-align: left; width: 22%; min-width: 170px; }
+table.rn-table td.rn-val { color: var(--brand); font-weight: 700; }
+</style>
+<div class="rm-section-title">État nutritionnel</div>
+<table class="rn-table">
+  <thead>
+    <tr>
+      <th rowspan="2"></th>
+      {% for cle, label in nutrition.tranches %}<th colspan="2">{{ label }}</th>{% endfor %}
+      <th rowspan="2">F.E</th>
+      <th rowspan="2">F.A</th>
+      <th colspan="2">Total</th>
+      <th colspan="2">Total référés</th>
+    </tr>
+    <tr>
+      {% for cle, label in nutrition.tranches %}<th>M</th><th>F</th>{% endfor %}
+      <th>M</th><th>F</th><th>M</th><th>F</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for ligne in nutrition.lignes %}
+    <tr>
+      <td class="rn-label">{{ ligne.label }}</td>
+      {% for val in ligne.cellules %}
+        {% if val is None %}<td></td>{% else %}<td class="rn-val">{{ val }}</td>{% endif %}
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>

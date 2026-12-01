@@ -339,7 +339,7 @@ table.rm-table tr.total-row td, table.rm-table tr.total-row th { font-weight: 80
 </div>
 
 <!-- ══════════════════════ PAGE 5 : Organisation ══════════════════════ -->
-<div class="rm-page">
+<div class="rm-page rm-page-break">
   <div class="rm-header">
     <div class="rm-logo">
       <div class="rm-logo-circle"><img src="{% static 'img/logo.png' %}" alt="CMS WALÉ"></div>
@@ -366,6 +366,22 @@ table.rm-table tr.total-row td, table.rm-table tr.total-row th { font-weight: 80
     <div class="rm-signature-box">Le Responsable du service<br>(Nom, Signature et cachet)</div>
     <div class="rm-signature-box">Le Gestionnaire de données<br>(Nom, Signature et cachet)</div>
     <div class="rm-signature-box">Le Directeur Médical<br>(Nom, Signature et cachet)</div>
+  </div>
+</div>
+
+<!-- ══════════════════════ PAGE 6 : État nutritionnel ══════════════════════ -->
+<div class="rm-page">
+  <div class="rm-header">
+    <div class="rm-logo">
+      <div class="rm-logo-circle"><img src="{% static 'img/logo.png' %}" alt="CMS WALÉ"></div>
+      <div class="rm-logo-name">CENTRE MEDICO SOCIAL WALE</div>
+    </div>
+    <div class="rm-page-num">6</div>
+  </div>
+  {% include "rapports/_etat_nutritionnel.html" %}
+  <div class="rm-legende">
+    Première ligne = mêmes visites que « Nombre de consultations prénatales » (âge de la patiente à la date de la visite) ;
+    toutes sont comptées en F.E. Les autres lignes, F.A et les référés n'ont pas de champ dans le dossier — à compléter manuellement.
   </div>
 </div>
 

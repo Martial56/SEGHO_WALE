@@ -267,7 +267,7 @@ table.rm-petit td.val { color: var(--brand); font-weight: 700; min-width: 34px; 
 </div>
 
 <!-- ══════════════════════ PAGE 6 : E — VBG, tétanos néonatal, MILDA, ver de Guinée, signatures ══════════════════════ -->
-<div class="rm-page{% if epidemiologie %} rm-page-break{% endif %}">
+<div class="rm-page rm-page-break">
   {% include "rapports/_rmg_entete.html" %}
   <div class="rm-section-title souligne">E : Violences basées sur le genre</div>
   <table class="rmg-table">
@@ -328,6 +328,18 @@ table.rm-petit td.val { color: var(--brand); font-weight: 700; min-width: 34px; 
     n'ont pas de champ dédié dans le registre curatif — à compléter à la main, comme sur la fiche papier.
   </div>
   <div class="rm-page-num">6</div>
+</div>
+
+<!-- ══════════════════════ PAGE 7 : État nutritionnel ══════════════════════ -->
+<div class="rm-page{% if epidemiologie %} rm-page-break{% endif %}">
+  {% include "rapports/_rmg_entete.html" %}
+  {% include "rapports/_etat_nutritionnel.html" %}
+  <div class="rm-note-ecran">
+    Première ligne = mêmes visites que « Nombre de consultations » (Consultant + Contrôle), selon l'âge et le sexe du patient
+    à la date de la visite ; « Total référés » = issue « Référé(e) en externe ». F.E, F.A et les autres lignes n'ont pas
+    de champ dans le registre curatif — à compléter à la main.
+  </div>
+  <div class="rm-page-num">7</div>
 </div>
 
 {% if epidemiologie %}
