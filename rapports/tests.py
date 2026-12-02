@@ -335,6 +335,45 @@ class TestRapportSIG(TestCase):
                                 else '<th class="rmg-total">TOTAL</th>')
 
 
+class TestRapportConsultantPEC(TestCase):
+    """Consultant PEC : les visites « Nombre de consultant » de la médecine
+    générale, désagrégées en 16 tranches d'âge, HOMME et FEMME."""
+
+    def setUp(self):
+        from medecins.models import Departement
+        self.dept, _ = Departement.objects.get_or_create(code='medg', defaults={'nom': 'Médecine Générale'})
+
+    def _visite(self, naissance, sexe, type_visite='consultant'):
+        rdv = _rdv(None, patient=_patient(naissance=naissance, sexe=sexe, suffix=naissance + sexe + type_visite))
+        rdv.departement = self.dept
+        rdv.save()
+        _curatif(rdv, cur_type_visite=type_visite)
+
+    def test_tranches_de_la_feuille(self):
+        from datetime import date
+        from .consultant_pec import tranche_pec
+        ref = date(2026, 8, 15)
+        attendu = {'2026-01-01': 'm0_11', '2025-08-15': 'a1_4', '2009-08-16': 'a15_17',
+                   '2008-08-15': 'a18_19', '1961-08-15': 'a65p', '1961-08-16': 'a60_64'}
+        for naissance, cle in attendu.items():
+            self.assertEqual(tranche_pec(date.fromisoformat(naissance), ref), cle, naissance)
+
+    def test_memes_visites_que_le_nombre_de_consultant(self):
+        from .consultant_pec import calculer_rapport_consultant_pec
+        from .med_generale import calculer_rapport_med_generale
+        self._visite('2010-01-01', 'M')            # 16 ans → 15-17 ans
+        self._visite('1980-01-01', 'F')            # 46 ans → 45-49 ans
+        self._visite('1980-02-01', 'F', 'controle')  # contrôle : pas un consultant
+        pec = calculer_rapport_consultant_pec(2026, 8)
+        homme, femme = pec['lignes']
+        self.assertEqual(homme['valeurs'][4], 1)
+        self.assertEqual(femme['valeurs'][11], 1)
+        consultant = next(l for l in calculer_rapport_med_generale(2026, 8)['activites_lignes']
+                          if l['label'] == 'Nombre de consultant')
+        self.assertEqual(sum(homme['valeurs']), consultant['total']['M'])
+        self.assertEqual(sum(femme['valeurs']), consultant['total']['F'])
+
+
 # ─── Disposition de la fiche de gynécologie ────────────────────────────────────
 
 class TestDispositionGynecologie(TestCase):
@@ -1480,6 +1519,7 @@ class TestExportDesFichesMensuelles(TestCase):
         'rapports:gynecologie': 'Nombre de consultant',
         'rapports:med_generale': 'Nombre de cas référés',
         'rapports:sig': 'Nombre de cas référés',
+        'rapports:consultant_pec': 'HOMME',
     }
 
     def setUp(self):

@@ -20,6 +20,7 @@ from .soins import calculer_rapport_soins
 from .gynecologie import calculer_rapport_gynecologie
 from .med_generale import calculer_rapport_med_generale
 from .sig import calculer_rapport_sig
+from .consultant_pec import calculer_rapport_consultant_pec
 from .models import (ConfigurationFicheSoins, HistoriqueRapport,
                      LigneFicheSoins)
 from .registry import REPORT_CATALOGUE, REPORTS_BY_SLUG
@@ -471,6 +472,26 @@ def rapports_sig(request):
     rapport = calculer_rapport_sig(annee, mois)
     return _fiche(request, 'rapports/rapport_sig.html', rapport,
                   'sig', 'Rapport SIG', paysage=True)
+
+
+@login_required(login_url='login')
+def rapports_consultant_pec(request):
+    """Consultant PEC : visites « Nombre de consultant » de la médecine
+    générale, désagrégées par âge et sexe — voir rapports/consultant_pec.py."""
+    today = datetime.now().date()
+    try:
+        annee = int(request.GET.get('annee', today.year))
+    except ValueError:
+        annee = today.year
+    try:
+        mois = int(request.GET.get('mois', today.month))
+    except ValueError:
+        mois = today.month
+    mois = min(max(mois, 1), 12)
+
+    rapport = calculer_rapport_consultant_pec(annee, mois)
+    return _fiche(request, 'rapports/rapport_consultant_pec.html', rapport,
+                  'consultant_pec', 'Consultant PEC')
 
 
 @login_required(login_url='login')

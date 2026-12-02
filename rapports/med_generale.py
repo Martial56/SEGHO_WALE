@@ -260,14 +260,17 @@ def collecter_med_generale(annee, mois):
     (calculer_rapport_med_generale) et le rapport SIG (sig.py), qui ne
     diffèrent que par leur présentation.
 
-    Retourne {'pathos', 'patho_grilles', 'activites', 'milda', 'visites_consultations'} :
+    Retourne {'pathos', 'patho_grilles', 'activites', 'milda', 'visites_consultations',
+    'visites_consultants'} :
     * pathos : {catégorie: [Pathologie triées par pk]} ;
     * patho_grilles : {pk: {'grille': tranche → {F, M}, 'grille_ist': tranche
       IST → {F, M}, 'referes': {F, M}}} ;
     * activites : {indicateur: tranche → {F, M}} ;
     * milda : {'eligibles': {F, M}, 'recus': {F, M}} ;
     * visites_consultations : [{patient, date, refere}] des visites comptées
-      dans « Nombre de consultations ».
+      dans « Nombre de consultations » ;
+    * visites_consultants : [{patient, date}] des visites comptées dans
+      « Nombre de consultant ».
     """
     from patients.models import Patient, Pathologie, RegistreCuratif
 
@@ -298,6 +301,8 @@ def collecter_med_generale(annee, mois):
     milda = {'eligibles': {'F': 0, 'M': 0}, 'recus': {'F': 0, 'M': 0}}
     # Visites comptées dans « Nombre de consultations » (tableau État nutritionnel).
     visites_consultations = []
+    # Visites comptées dans « Nombre de consultant » (rapport Consultant PEC).
+    visites_consultants = []
 
     registres = RegistreCuratif.objects.filter(
         rdv__departement__code=DEPARTEMENT_CODE, rdv__date_heure__date__range=periode,
@@ -319,6 +324,7 @@ def collecter_med_generale(annee, mois):
         type_visite = d.get('cur_type_visite')
         if type_visite == 'consultant':
             activites['consultants'][bracket][sexe] += 1
+            visites_consultants.append({'patient': patient, 'date': date_visite})
         refere = d.get('cur_issue_consultation') == 'refere_externe'
         if type_visite in ('consultant', 'controle'):
             activites['consultations'][bracket][sexe] += 1
@@ -360,7 +366,8 @@ def collecter_med_generale(annee, mois):
 
     return {'pathos': pathos, 'patho_grilles': patho_grilles,
             'activites': activites, 'milda': milda,
-            'visites_consultations': visites_consultations}
+            'visites_consultations': visites_consultations,
+            'visites_consultants': visites_consultants}
 
 
 def calculer_rapport_med_generale(annee, mois):
