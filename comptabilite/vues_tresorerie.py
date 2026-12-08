@@ -126,7 +126,7 @@ def remises(request):
             for remise in faites:
                 total = f'{remise.montant:,.0f}'.replace(',', ' ')
                 messages.success(request, f"Remise {remise.numero} enregistrée : {remise.caisse}, {total} F "
-                                          f"remis à {ct.libelle} ; ses deux écritures sont préparées.")
+                                          f"remis à {ct.libelle} ; ses deux écritures sont passées dans les journaux.")
             if faites:
                 return redirect('comptabilite:remises')
 

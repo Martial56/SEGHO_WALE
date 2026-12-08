@@ -160,7 +160,10 @@ def creer_remise(caisse, compte_tresorerie, montant, jour, par, reference='', ob
                                              date=jour, reference=reference, observation=observation, cree_par=par)
         if paiements:
             remise.paiements.set(paiements)
-        ecritures_remise(remise)
+        # Le OK de la remise passe ses deux écritures dans les journaux : validées,
+        # numérotées, sans second passage. Si la validation est refusée (mois
+        # clôturé…), la remise entière est annulée.
+        moteur.valider(ecritures_remise(remise), par)
     return remise
 
 

@@ -1247,6 +1247,11 @@ class TestTresorerie(TestCase):
     def test_remise_en_banque(self):
         remise = treso.creer_remise(self.caisse, self.banque, Decimal('30000'), self.jour, self.admin, 'BV-1')
         self.assertTrue(remise.numero.startswith('REM'))
+        # Le OK de la remise passe ses deux écritures : validées et numérotées.
+        for genre in ('sortie', 'entree'):
+            ecriture = Ecriture.objects.get(origine=f'remise_{genre}:{remise.pk}')
+            self.assertEqual(ecriture.statut, 'validee')
+            self.assertIsNotNone(ecriture.numero)
         caisse = moteur.compte_de_caisse(self.caisse)
         # Les ventes du jour n'entrent qu'avec l'écriture de la journée.
         self.assertEqual(treso.solde_comptable(caisse), Decimal('-30000'))
