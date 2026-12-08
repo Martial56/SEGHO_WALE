@@ -319,6 +319,39 @@ def cloturer_journee(journee, par, observations=''):
     if observations.strip():
         journee.observations = observations.strip()
     journee.save()
+    # Le superviseur est le contrôleur : sa clôture vaut validation du point
+    # journalier, il n'y a pas de second contrôle.
+    if peut_superviser(par):
+        valider_journee(journee, par, observations)
+    return journee
+
+
+def valider_journee(journee, par, observation=''):
+    """Le superviseur — qui est le contrôleur — valide le point journalier :
+    d'un seul geste, toutes les sessions de la journée et la journée.
+
+    Il le fait en clôturant la journée (voir `cloturer_journee`) ; ce n'est
+    une étape à part que lorsqu'une caissière a clôturé la journée.
+    """
+    if not peut_superviser(par):
+        raise ErreurCaisse("Seul le superviseur peut valider le point journalier.")
+    if journee.statut == 'validee':
+        raise ErreurCaisse("Le point journalier de cette journée est déjà validé.")
+    if journee.statut != 'cloturee':
+        raise ErreurCaisse("La journée doit être clôturée avant la validation du point journalier.")
+    maintenant = timezone.now()
+    with transaction.atomic():
+        for session in journee.sessions.filter(statut='cloturee'):
+            session.statut = 'validee'
+            session.validee_par = par
+            session.date_validation = maintenant
+            session.observation_validation = observation.strip()
+            session.save()
+        journee.statut = 'validee'
+        journee.validee_par = par
+        journee.date_validation = maintenant
+        journee.observation_validation = observation.strip()
+        journee.save()
     return journee
 
 
@@ -327,6 +360,8 @@ def rouvrir_journee(journee, par):
         raise ErreurCaisse("Seul un superviseur peut rouvrir une journée.")
     if journee.est_ouverte:
         raise ErreurCaisse("Cette journée est déjà ouverte.")
+    if journee.est_comptabilisee:
+        raise ErreurCaisse("Les ventes de cette journée sont comptabilisées : elle ne se rouvre plus.")
     # Son écriture de ventes ne verrait pas les sessions ajoutées : un
     # brouillon est retiré (il sera refait), une écriture validée bloque.
     from .models import Ecriture
@@ -338,6 +373,10 @@ def rouvrir_journee(journee, par):
     journee.statut = 'ouverte'
     journee.date_cloture = None
     journee.cloturee_par = None
+    # Rouverte, elle devra être contrôlée à nouveau.
+    journee.validee_par = None
+    journee.date_validation = None
+    journee.observation_validation = ''
     journee.save()
     return journee
 
@@ -375,8 +414,29 @@ def resume_journee(journee):
     ordre = [code for code, _ in Paiement.MODE]
     totaux['par_mode'] = sorted(par_mode.values(), key=lambda m: (
         ordre.index(m['code']) if m['code'] in ordre else 99, m['libelle']))
-    return {'lignes': lignes, 'totaux': totaux,
+    # Par nature de prestation (type de la facture encaissée).
+    par_nature = {}
+    for l in lignes:
+        for nature, montant in l['resume']['par_nature']:
+            par_nature[nature] = par_nature.get(nature, ZERO) + montant
+    totaux['par_nature'] = sorted(par_nature.items(), key=lambda kv: -kv[1])
+    return {'lignes': lignes, 'totaux': totaux, 'billetage': billetage_journee(lignes),
             'toutes_closes': all(not l['session'].est_ouverte for l in lignes)}
+
+
+def billetage_journee(lignes):
+    """Comptage des pochettes de la journée, coupure par coupure : le nombre
+    compté dans chaque pochette (dans l'ordre des `lignes` de
+    resume_journee), le total et son montant. Seules les coupures comptées
+    figurent."""
+    resultat = []
+    for cle, valeur, libelle in coupures():
+        par_pochette = [(l['session'].billetage or {}).get(cle, 0) for l in lignes]
+        nombre = sum(par_pochette)
+        if nombre:
+            resultat.append({'libelle': libelle, 'valeur': valeur, 'par_pochette': par_pochette,
+                             'nombre': nombre, 'montant': Decimal(valeur) * nombre})
+    return resultat
 
 
 # ─── Sorties de caisse ─────────────────────────────────────────────────────────

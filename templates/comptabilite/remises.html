@@ -3,12 +3,31 @@
 {% block topbar_title %}Remises d'espèces{% endblock %}
 {% block extra_css %}{{ block.super }}{% include 'comptabilite/includes/styles.html' %}
 <style>
-.rem-sel { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
-.rem-sel .cpt-field { margin: 0; }
-.rem-totaux { display: flex; gap: 18px; flex-wrap: wrap; margin: 8px 0 12px; font-size: 13px; }
-.rem-totaux b { font-size: 15px; }
-.rem-liste { max-height: 340px; overflow: auto; margin-bottom: 12px; }
-.rem-liste td, .rem-liste th { padding: 4px 8px; font-size: 12.5px; }
+.rem-dlg { max-width: 520px; padding: 0; overflow: hidden; }
+.rem-dlg h2, .rem-liste h2 { margin: 0; padding: 14px 18px 10px; }
+.rem-champs { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 4px 18px 14px; }
+.rem-champs label { font-size: 13px; font-weight: 600; color: var(--text); margin: 0; }
+.rem-champs .cpt-input { box-sizing: border-box; width: 100%; min-width: 0; font-size: 13px; padding: 6px 8px; }
+.rem-pied { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+            padding: 12px 18px; border-top: 1px solid var(--border); background: var(--bg); }
+.rem-pied .cpt-note { flex: 1 1 220px; margin: 0; }
+.rem-boutons { display: flex; gap: 8px; margin-left: auto; }
+.rem-boutons .cpt-btn { min-width: 90px; justify-content: center; }
+.rem-fond { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 1000;
+            display: flex; align-items: center; justify-content: center; padding: 16px; }
+.rem-liste { width: 100%; max-width: 640px; max-height: calc(100vh - 32px); display: flex; flex-direction: column;
+             padding: 0; margin: 0; overflow: hidden; box-shadow: 0 18px 50px rgba(0, 0, 0, .3); }
+.rem-titre { display: flex; align-items: center; justify-content: space-between; padding: 12px 18px 8px; }
+.rem-titre h2 { padding: 0; }
+.rem-fermer { font-size: 20px; line-height: 1; color: var(--text-muted); text-decoration: none; padding: 2px 6px; border-radius: 6px; }
+.rem-fermer:hover { background: var(--bg); color: var(--text); }
+.rem-liste .rem-table { flex: 1 1 auto; }
+.rem-totaux { display: grid; grid-template-columns: 1fr auto; gap: 2px 18px; padding: 0 18px 12px; font-size: 13px; }
+.rem-totaux b { text-align: right; font-variant-numeric: tabular-nums; }
+.rem-table { max-height: 360px; overflow: auto; border-top: 1px solid var(--border); }
+.rem-table th, .rem-table td { padding: 5px 10px; font-size: 12.5px; }
+.rem-table .p { width: 34px; text-align: center; }
+@media (max-width: 520px) { .rem-champs { grid-template-columns: minmax(0, 1fr); gap: 4px; } .rem-champs label { margin-top: 6px; } }
 </style>
 {% endblock %}
 
@@ -20,70 +39,109 @@
   </div>
 
   {% if perms.comptabilite.add_remisebanque %}
-  <form method="get" class="cpt-card rem-sel">
-    <div style="flex-basis:100%;"><h2 style="margin:0;">Sélection des règlements à remettre</h2>
-      <div class="cpt-note">Choisissez la caisse et la période : ses encaissements en espèces pas encore remis s'affichent, tous cochés. Décochez ceux qui ne partent pas.</div></div>
-    <div class="cpt-field"><label>Caisse</label><select name="caisse" class="cpt-input" id="rem-caisse">
-      <option value="">— Choisir —</option>
-      {% for c, solde in caisses %}<option value="{{ c.pk }}" data-montant="{% if solde is not None and solde > 0 %}{{ solde|floatformat:'0u' }}{% endif %}" {% if c == caisse %}selected{% endif %}>{{ c.nom }}{% if solde is not None %} — {{ solde|floatformat:0|intcomma }} F en caisse{% endif %}</option>{% endfor %}</select></div>
-    <div class="cpt-field"><label>Encaissements du</label><input type="date" name="du" class="cpt-input" value="{{ du|date:'Y-m-d' }}"></div>
-    <div class="cpt-field"><label>au</label><input type="date" name="au" class="cpt-input" value="{{ au|date:'Y-m-d' }}"></div>
-    <div class="cpt-field"><label>Mode de règlement</label><input class="cpt-input" value="Espèces" disabled title="Seules les espèces sont sur le compte de la caisse"></div>
-    <button class="cpt-btn">Afficher</button>
+  <form method="get" class="cpt-card rem-dlg">
+    <input type="hidden" name="afficher" value="1">
+    <h2>Sélection des règlements à remettre</h2>
+    <div class="rem-champs">
+      <label for="rem-dest">Remis à</label>
+      <select name="compte_tresorerie" id="rem-dest" class="cpt-input" required>
+        <option value="">— Choisir —</option>
+        {% for c in comptes %}{% ifchanged c.type %}{% if not forloop.first %}</optgroup>{% endif %}<optgroup label="{% if c.type == 'caisse' %}Caisses{% else %}Banques{% endif %}">{% endifchanged %}<option value="{{ c.pk }}" {% if c == ct %}selected{% endif %}>{{ c.libelle }} ({{ c.compte.numero }})</option>{% if forloop.last %}</optgroup>{% endif %}{% endfor %}
+      </select>
+
+      <label for="rem-date">Date de remise</label>
+      <input type="date" name="date" id="rem-date" class="cpt-input" value="{{ jour|date:'Y-m-d' }}" required>
+
+      <label for="rem-caisse">Caisse</label>
+      <select name="caisse" id="rem-caisse" class="cpt-input">
+        <option value="">Toutes les caisses</option>
+        {% for c, solde in caisses %}<option value="{{ c.pk }}" {% if c == caisse %}selected{% endif %}>{{ c.nom }}{% if solde is not None %} — {{ solde|floatformat:0|intcomma }} F en caisse{% endif %}</option>{% endfor %}
+      </select>
+
+      <label for="rem-du">Règlements du</label>
+      <input type="date" name="du" id="rem-du" class="cpt-input" value="{{ du|date:'Y-m-d' }}" required>
+
+      <label for="rem-au">au</label>
+      <input type="date" name="au" id="rem-au" class="cpt-input" value="{{ au|date:'Y-m-d' }}" required>
+
+      <label>Mode règlement</label>
+      <input class="cpt-input" value="Espèces" disabled title="Seules les espèces sont sur le compte de la caisse">
+
+      <label for="rem-ref">N° du bordereau</label>
+      <input type="text" name="reference" id="rem-ref" class="cpt-input" value="{{ reference }}" placeholder="Facultatif">
+    </div>
+    <div class="rem-pied">
+      <div class="cpt-note">OK ouvre la liste des règlements en espèces à remettre, à pointer.</div>
+      <div class="rem-boutons">
+        <button class="cpt-btn primaire">OK</button>
+        <a href="{% url 'comptabilite:remises' %}" class="cpt-btn">Annuler</a>
+      </div>
+    </div>
   </form>
 
-  {% if caisse %}
-  <form method="post" class="cpt-card" id="rem-form">{% csrf_token %}
-    <input type="hidden" name="caisse" value="{{ caisse.pk }}">
-    <input type="hidden" name="du" value="{{ du|date:'Y-m-d' }}"><input type="hidden" name="au" value="{{ au|date:'Y-m-d' }}">
-    <h2>Nouvelle remise — {{ caisse.nom }}</h2>
-    {% if encaissements %}
-    <div class="rem-liste">
-      <table class="cpt-table">
-        <thead><tr><th><input type="checkbox" id="rem-tout" checked title="Tout cocher"></th><th>Date</th><th>N°</th><th>Facture</th><th>Patient</th><th>Caissière</th><th class="num">Montant</th></tr></thead>
-        <tbody>{% for p in encaissements %}
-          <tr><td><input type="checkbox" name="paiement" value="{{ p.pk }}" data-montant="{{ p.montant|floatformat:'0u' }}" class="rem-case" {% if p.coche %}checked{% endif %}></td>
-            <td>{{ p.date_paiement|date:"d/m/Y H:i" }}</td><td>{{ p.numero }}</td><td>{{ p.facture.numero }}</td>
-            <td>{{ p.facture.patient|default:"" }}</td><td>{{ p.session.caissiere.get_full_name|default:p.session.caissiere.username|default:"" }}</td>
-            <td class="num">{{ p.montant|floatformat:0|intcomma }}</td></tr>
-        {% endfor %}</tbody>
-      </table>
+  {% if lignes is not None %}
+  <div class="rem-fond" id="rem-fond">
+  <form method="post" class="cpt-card rem-liste" id="rem-liste" role="dialog" aria-modal="true" aria-labelledby="rem-titre">{% csrf_token %}
+    <input type="hidden" name="compte_tresorerie" value="{{ ct.pk }}">
+    <input type="hidden" name="date" value="{{ jour|date:'Y-m-d' }}">
+    <input type="hidden" name="caisse" value="{{ caisse.pk|default:'' }}">
+    <input type="hidden" name="du" value="{{ du|date:'Y-m-d' }}">
+    <input type="hidden" name="au" value="{{ au|date:'Y-m-d' }}">
+    <input type="hidden" name="reference" value="{{ reference }}">
+    <div class="rem-titre">
+      <h2 id="rem-titre">Règlements à remettre en banque</h2>
+      <a href="{% url 'comptabilite:remises' %}?compte_tresorerie={{ ct.pk|default:'' }}&date={{ jour|date:'Y-m-d' }}&caisse={{ caisse.pk|default:'' }}&du={{ du|date:'Y-m-d' }}&au={{ au|date:'Y-m-d' }}&reference={{ reference|urlencode }}" class="rem-fermer" title="Fermer" aria-label="Fermer">&times;</a>
     </div>
     <div class="rem-totaux">
-      <span>Total règlements à remettre : <b>{{ total_a_remettre|floatformat:0|intcomma }} F</b></span>
-      <span>Total règlements sélectionnés : <b id="rem-selection">0</b> F</span>
+      <span>Total règlements à remettre</span><b>{{ total_a_remettre|floatformat:0|intcomma }}</b>
+      <span>Total règlements sélectionnés</span><b id="rem-selection">{{ total_a_remettre|floatformat:0|intcomma }}</b>
     </div>
-    {% else %}
-    <div class="cpt-alerte">Aucun encaissement en espèces à remettre pour {{ caisse.nom }} du {{ du|date:"d/m/Y" }} au {{ au|date:"d/m/Y" }}. Vous pouvez remettre un montant libre.</div>
-    {% endif %}
-    <div class="cpt-grid2" style="grid-template-columns:repeat(4,1fr);">
-      <div class="cpt-field"><label>Remis à</label><select name="compte_tresorerie" class="cpt-input">
-        {% for c in comptes %}{% ifchanged c.type %}{% if not forloop.first %}</optgroup>{% endif %}<optgroup label="{% if c.type == 'caisse' %}Caisses{% else %}Banques{% endif %}">{% endifchanged %}<option value="{{ c.pk }}" {% if post.compte_tresorerie == c.pk|stringformat:'s' %}selected{% endif %}>{{ c.libelle }} ({{ c.compte.numero }})</option>{% if forloop.last %}</optgroup>{% endif %}{% endfor %}</select></div>
-      <div class="cpt-field"><label>Date de remise</label><input type="date" name="date" class="cpt-input" value="{% if post.date %}{{ post.date }}{% else %}{{ aujourdhui|date:'Y-m-d' }}{% endif %}"></div>
-      <div class="cpt-field"><label>Montant (F CFA)</label><input type="number" min="1" name="montant" id="rem-montant" class="cpt-input" value="{{ post.montant }}"
-        title="Total des encaissements cochés ; sans encaissement coché, montant libre"></div>
-      <div class="cpt-field"><label>N° du bordereau</label><input type="text" name="reference" class="cpt-input" value="{{ post.reference }}"></div>
+    <div class="rem-table">
+      <table class="cpt-table">
+        <thead><tr><th>Caisse</th><th>Date</th><th>Mode règlement</th><th class="num">Montant</th>
+          <th class="p"><input type="checkbox" id="rem-tout" checked title="Tout pointer"></th></tr></thead>
+        <tbody>
+          {% for l in lignes %}
+          <tr>
+            <td>{{ l.caisse.nom }}</td>
+            <td>{{ l.date|date:"d/m/Y" }}</td>
+            <td>{{ l.mode }} <span class="cpt-note">({{ l.paiements|length }})</span></td>
+            <td class="num">{{ l.montant|floatformat:0|intcomma }}</td>
+            <td class="p"><input type="checkbox" name="ligne" value="{{ l.cle }}" class="rem-case" data-montant="{{ l.montant|floatformat:'0u' }}" {% if l.pointee %}checked{% endif %}></td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5" class="cpt-vide">Aucun règlement en espèces à remettre sur la période.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
-    <div class="cpt-field"><label>Observation</label><textarea name="observation" class="cpt-textarea">{{ post.observation }}</textarea></div>
-    <button class="cpt-btn primaire">Enregistrer la remise</button>
+    <div class="rem-pied">
+      <div class="cpt-note">{% if ct %}Remis à <b>{{ ct.libelle }}</b> le {{ jour|date:"d/m/Y" }}{% if reference %} — bordereau {{ reference }}{% endif %}. Une remise par caisse.{% else %}Choisissez « Remis à » dans la sélection, puis OK, pour remettre.{% endif %}</div>
+      <div class="rem-boutons">
+        {% if lignes and ct %}<button class="cpt-btn primaire" id="rem-ok">Remettre en banque</button>{% endif %}
+        <a href="{% url 'comptabilite:remises' %}?compte_tresorerie={{ ct.pk|default:'' }}&date={{ jour|date:'Y-m-d' }}&caisse={{ caisse.pk|default:'' }}&du={{ du|date:'Y-m-d' }}&au={{ au|date:'Y-m-d' }}&reference={{ reference|urlencode }}" class="cpt-btn">Fermer</a>
+      </div>
+    </div>
   </form>
+  </div>
   <script>
   (function () {
-    // Le montant suit les encaissements cochés ; sans case cochée, il est libre
-    // (on propose alors ce que contient la caisse).
-    var cases = document.querySelectorAll('.rem-case'), montant = document.getElementById('rem-montant');
-    var total = document.getElementById('rem-selection'), tout = document.getElementById('rem-tout');
-    var caisse = document.getElementById('rem-caisse'), fmt = new Intl.NumberFormat('fr-FR');
+    var cases = document.querySelectorAll('.rem-case'), total = document.getElementById('rem-selection');
+    var tout = document.getElementById('rem-tout'), bouton = document.getElementById('rem-ok');
+    var fmt = new Intl.NumberFormat('fr-FR');
     function maj() {
       var s = 0, n = 0;
       cases.forEach(function (c) { if (c.checked) { s += parseFloat(c.dataset.montant); n++; } });
-      if (total) total.textContent = fmt.format(s);
-      if (n) { montant.value = s; montant.readOnly = true; }
-      else { montant.readOnly = false; if (!montant.value) montant.value = caisse.options[caisse.selectedIndex].dataset.montant || ''; }
+      total.textContent = fmt.format(s);
+      if (bouton) bouton.disabled = !n;
     }
     cases.forEach(function (c) { c.addEventListener('change', maj); });
     if (tout) tout.addEventListener('change', function () { cases.forEach(function (c) { c.checked = tout.checked; }); maj(); });
     maj();
+    // Échap ferme la fenêtre, comme le bouton Fermer.
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { var f = document.querySelector('.rem-fermer'); if (f) location.href = f.href; }
+    });
   })();
   </script>
   {% endif %}

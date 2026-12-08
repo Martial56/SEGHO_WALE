@@ -551,11 +551,10 @@ def controle(debut, fin, params):
 
     from .ecritures import premieres_sessions
     origines = set(Ecriture.all_objects.exclude(origine__isnull=True).values_list('origine', flat=True))
-    # Une vente encaissée en session est dans l'écriture de sa journée de caisse.
-    journee_de_session = dict(SessionCaissiere.all_objects.values_list('pk', 'journee_id'))
-
+    # Une vente encaissée en session part avec sa journée de caisse : elle
+    # est suivie par les contrôles des journées, pas par la génération.
     def _en_journee(session_id):
-        return session_id and f'journee:{journee_de_session.get(session_id)}' in origines
+        return bool(session_id)
 
     candidates = [f for f in Facture.objects.filter(date_emission__date__range=[debut, fin])
                   .exclude(statut='brouillon').prefetch_related('avoirs')
@@ -572,7 +571,10 @@ def controle(debut, fin, params):
                       if sum((l.debit for l in e.lignes.all()), ZERO) != sum((l.credit for l in e.lignes.all()), ZERO)]
     ouvertes = SessionCaissiere.objects.filter(statut='ouverte',
                                                journee__date_journee__lt=timezone.localdate()).count()
-    a_valider = SessionCaissiere.objects.filter(statut='cloturee').count()
+    from .models import JourneeCaisse
+    a_valider = JourneeCaisse.objects.filter(statut='cloturee').count()
+    a_comptabiliser = JourneeCaisse.objects.filter(statut='validee', date_comptabilisation__isnull=True,
+                                                   date_journee__range=[debut, fin]).count()
     ecart_payee = [f for f in Facture.objects.filter(date_emission__date__range=[debut, fin], statut='payee')
                    .annotate(encaisse=Sum('paiements__montant'))
                    if (f.encaisse or ZERO) != f.montant_paye]
@@ -594,8 +596,11 @@ def controle(debut, fin, params):
                'Paiements antérieurs aux sessions, ou anomalie.'),
         _ligne('Sessions des jours passés encore ouvertes', ouvertes, _etat(ouvertes),
                'À clôturer (d\'office si besoin).', lien=reverse('comptabilite:journees')),
-        _ligne('Sessions clôturées non validées', a_valider, _etat(a_valider),
-               'À valider par le superviseur.', lien=reverse('comptabilite:journees')),
+        _ligne('Points journaliers de caisse non validés', a_valider, _etat(a_valider),
+               'À valider par le contrôleur.', lien=reverse('comptabilite:journees')),
+        _ligne('Journées de caisse contrôlées non comptabilisées', a_comptabiliser, _etat(a_comptabiliser),
+               'À comptabiliser depuis les documents des ventes.',
+               lien=reverse('comptabilite:documents_ventes') + '?statut=a_comptabiliser'),
         _ligne('Factures payées dont le montant payé ≠ paiements', len(ecart_payee), _etat(len(ecart_payee)),
                'Incohérence entre la facture et ses paiements.'),
     ]

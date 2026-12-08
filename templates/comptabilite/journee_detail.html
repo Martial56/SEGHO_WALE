@@ -5,6 +5,13 @@
 {% block extra_css %}
 {{ block.super }}
 {% include 'comptabilite/includes/styles.html' %}
+<style>
+/* Mode de paiement, nature de prestation et comptage des pochettes côte à côte. */
+.jd-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; margin-bottom: 14px; }
+.jd-trio > .cpt-card { margin: 0; min-width: 0; }
+.jd-trio .cpt-table th, .jd-trio .cpt-table td { padding: 5px 8px; font-size: 12.5px; }
+@media (max-width: 1100px) { .jd-trio { grid-template-columns: minmax(0, 1fr); } }
+</style>
 {% endblock %}
 
 {% block content %}
@@ -15,12 +22,14 @@
       <h1 class="cpt-title">{{ journee.caisse.nom }} — {{ journee.date_journee|date:"l j F Y" }}
         <span class="cpt-badge {{ journee.statut }}">{{ journee.get_statut_display }}</span></h1>
       <div class="cpt-sub">
-        {% if journee.statut == 'cloturee' %}Clôturée le {{ journee.date_cloture|date:"d/m/Y à H:i" }} par {{ journee.cloturee_par.get_full_name|default:journee.cloturee_par.username }}{% else %}Journée en cours{% endif %}
+        {% if journee.est_ouverte %}Journée en cours{% else %}Clôturée le {{ journee.date_cloture|date:"d/m/Y à H:i" }} par {{ journee.cloturee_par.get_full_name|default:journee.cloturee_par.username }}{% endif %}
+        {% if journee.statut == 'validee' %} · point journalier validé le {{ journee.date_validation|date:"d/m/Y à H:i" }}{% if journee.validee_par %} par {{ journee.validee_par.get_full_name|default:journee.validee_par.username }}{% endif %}{% endif %}
+        {% if journee.est_comptabilisee %} · <b>ventes comptabilisées</b>{% endif %}
       </div>
     </div>
     <div class="cpt-actions">
       <a href="{% url 'comptabilite:journees' %}?date={{ journee.date_journee|date:'Y-m-d' }}" class="cpt-btn">Toutes les caisses</a>
-      {% if journee.statut == 'cloturee' and peut_superviser %}
+      {% if not journee.est_ouverte and not journee.est_comptabilisee and peut_superviser %}
       <form method="post" action="{% url 'comptabilite:journee_rouvrir' journee.pk %}" onsubmit="return confirm('Rouvrir cette journée ?');">
         {% csrf_token %}<button class="cpt-btn danger"><i class="bi bi-unlock"></i> Rouvrir</button>
       </form>
@@ -36,6 +45,7 @@
     <div class="cpt-kpi accent"><div class="l">Écart total</div><div class="v {% if t.ecart < 0 %}ecart-neg{% elif t.ecart > 0 %}ecart-pos{% else %}ecart-nul{% endif %}">{{ t.ecart|floatformat:0|intcomma }} F</div></div>
   </div>
 
+  <div class="jd-trio">
   {% if t.par_mode %}
   <div class="cpt-card">
     <h2>Par mode de paiement</h2>
@@ -47,6 +57,46 @@
     <div class="cpt-note" style="margin-top:6px;">Le Mobile Money est détaillé par opérateur : comparez chaque montant à ce qu'affiche son compte marchand.</div>
   </div>
   {% endif %}
+
+  {% if t.par_nature %}
+  <div class="cpt-card">
+    <h2>Par nature de prestation</h2>
+    <table class="cpt-table">
+      <thead><tr><th>Nature</th><th class="num">Montant</th></tr></thead>
+      <tbody>{% for nature, montant in t.par_nature %}<tr><td>{{ nature }}</td><td class="num">{{ montant|floatformat:0|intcomma }} F</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">{{ t.total_encaisse|floatformat:0|intcomma }} F</td></tr></tfoot>
+    </table>
+    <div class="cpt-note" style="margin-top:6px;">Encaissements de la journée selon le type de la facture réglée.</div>
+  </div>
+  {% endif %}
+
+  <div class="cpt-card">
+    <h2>Comptage des pochettes</h2>
+    {% if resume.billetage %}
+    <div style="overflow-x:auto;">
+    <table class="cpt-table">
+      <thead><tr><th>Coupure</th>
+        {% if resume.lignes|length > 1 %}{% for l in resume.lignes %}<th class="num">{{ l.session.nom_caissiere }}</th>{% endfor %}{% endif %}
+        <th class="num">Nombre</th><th class="num">Montant</th></tr></thead>
+      <tbody>
+        {% for b in resume.billetage %}
+        <tr><td>{{ b.libelle }}</td>
+          {% if resume.lignes|length > 1 %}{% for n in b.par_pochette %}<td class="num">{% if n %}{{ n }}{% else %}—{% endif %}</td>{% endfor %}{% endif %}
+          <td class="num">{{ b.nombre }}</td><td class="num">{{ b.montant|floatformat:0|intcomma }} F</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr><td colspan="{% if resume.lignes|length > 1 %}{{ resume.lignes|length|add:2 }}{% else %}2{% endif %}">Total compté</td><td class="num">{{ t.compte|floatformat:0|intcomma }} F</td></tr>
+        <tr><td colspan="{% if resume.lignes|length > 1 %}{{ resume.lignes|length|add:2 }}{% else %}2{% endif %}">Espèces attendues</td><td class="num">{{ t.attendu|floatformat:0|intcomma }} F</td></tr>
+        <tr><td colspan="{% if resume.lignes|length > 1 %}{{ resume.lignes|length|add:2 }}{% else %}2{% endif %}">Écart</td><td class="num {% if t.ecart < 0 %}ecart-neg{% elif t.ecart > 0 %}ecart-pos{% else %}ecart-nul{% endif %}">{{ t.ecart|floatformat:0|intcomma }} F</td></tr>
+      </tfoot>
+    </table>
+    </div>
+    {% else %}
+    <div class="cpt-vide">{% if resume.toutes_closes %}Aucune pièce ni billet compté dans les pochettes.{% else %}Les pochettes sont comptées à la clôture de chaque session.{% endif %}</div>
+    {% endif %}
+  </div>
+  </div>
 
   <div class="cpt-card">
     <h2>Par caissière</h2>
@@ -101,15 +151,42 @@
   <div class="cpt-card">
     <h2>Clôturer la journée</h2>
     {% if resume.toutes_closes %}
-    <form method="post" action="{% url 'comptabilite:journee_cloturer' journee.pk %}" onsubmit="return confirm('Clôturer la journée de cette caisse ?');">
+    {% if peut_superviser %}<div class="cpt-note" style="margin-bottom:8px;">Vous êtes le contrôleur : clôturer valide aussi le point journalier (toutes les sessions). Les ventes passent ensuite au comptable.</div>{% endif %}
+    <form method="post" action="{% url 'comptabilite:journee_cloturer' journee.pk %}" onsubmit="return confirm('{% if peut_superviser %}Clôturer et valider la journée de cette caisse ?{% else %}Clôturer la journée de cette caisse ?{% endif %}');">
       {% csrf_token %}
       <div class="cpt-field"><label for="obs">Observations (facultatives)</label>
         <textarea class="cpt-textarea" id="obs" name="observations"></textarea></div>
-      <button class="cpt-btn primaire"><i class="bi bi-lock"></i> Clôturer la journée</button>
+      <button class="cpt-btn primaire"><i class="bi bi-lock"></i> {% if peut_superviser %}Clôturer et valider la journée{% else %}Clôturer la journée{% endif %}</button>
     </form>
     {% else %}
     <div class="cpt-alerte" style="margin:0;">Toutes les sessions doivent être clôturées avant la journée.</div>
     {% endif %}
+  </div>
+  {% endif %}
+  {% if journee.statut == 'cloturee' %}
+  <div class="cpt-card">
+    <h2>Point journalier</h2>
+    {% if peut_superviser %}
+    <div class="cpt-note" style="margin-bottom:8px;">Clôturée par une caissière : vérifiez les pochettes, les écarts et les montants par mode, puis validez. La validation vaut pour toutes les sessions de la journée.</div>
+    <form method="post" action="{% url 'comptabilite:journee_valider' journee.pk %}" onsubmit="return confirm('Valider le point journalier de cette caisse ?');">
+      {% csrf_token %}
+      <div class="cpt-field"><label for="obs-val">Observation (facultative)</label>
+        <textarea class="cpt-textarea" id="obs-val" name="observation" placeholder="Pochettes reçues, comptages vérifiés…"></textarea></div>
+      <button class="cpt-btn primaire"><i class="bi bi-check2-circle"></i> Valider le point journalier</button>
+    </form>
+    {% else %}
+    <div>En attente de la validation du superviseur.</div>
+    {% endif %}
+  </div>
+  {% elif journee.statut == 'validee' %}
+  <div class="cpt-card">
+    <h2>Point journalier</h2>
+    <div>Validé{% if journee.validee_par %} par <b>{{ journee.validee_par.get_full_name|default:journee.validee_par.username }}</b>{% endif %} le {{ journee.date_validation|date:"d/m/Y à H:i" }}.</div>
+    {% if journee.observation_validation %}<div class="cpt-note" style="margin-top:6px;">{{ journee.observation_validation }}</div>{% endif %}
+    <div style="margin-top:8px;">
+      {% if journee.est_comptabilisee %}Ventes comptabilisées le {{ journee.date_comptabilisation|date:"d/m/Y à H:i" }}{% if journee.comptabilisee_par %} par <b>{{ journee.comptabilisee_par.get_full_name|default:journee.comptabilisee_par.username }}</b>{% endif %}.
+      {% else %}<span class="cpt-badge cloturee">À comptabiliser</span> par le comptable, depuis les documents des ventes.{% endif %}
+    </div>
   </div>
   {% endif %}
   {% if journee.observations %}<div class="cpt-card"><h2>Observations</h2>{{ journee.observations|linebreaksbr }}</div>{% endif %}

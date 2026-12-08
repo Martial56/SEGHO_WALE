@@ -133,11 +133,14 @@ def _montant(valeur):
 
 def lignes_postees(post):
     """Lignes saisies dans la table commune (includes/lignes_saisie.html),
-    telles que tapées : [{compte, libelle, tiers, debit, credit, convention}]."""
+    telles que tapées : [{compte, libelle, tiers, debit, credit, convention}].
+    Pas de libellé de ligne (comme Sage) : chaque ligne porte celui de
+    l'écriture, `libelle` reste vide."""
     lignes, n = [], 0
     while f'compte_{n}' in post:
-        lignes.append({k: post.get(f'{k}_{n}', '') for k in
-                       ('compte', 'libelle', 'tiers', 'debit', 'credit', 'convention')})
+        ligne = {k: post.get(f'{k}_{n}', '') for k in ('compte', 'tiers', 'debit', 'credit', 'convention')}
+        ligne['libelle'] = ''
+        lignes.append(ligne)
         n += 1
     return lignes
 

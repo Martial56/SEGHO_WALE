@@ -131,15 +131,11 @@
   </div>
   {% endif %}
 
-  {% if session.statut == 'cloturee' and peut_superviser %}
+  {% if session.statut == 'cloturee' %}
   <div class="cpt-card">
-    <h2>Validation du superviseur</h2>
-    <form method="post" action="{% url 'comptabilite:valider' session.pk %}">
-      {% csrf_token %}
-      <div class="cpt-field"><label for="obs">Observation (facultative)</label>
-        <textarea class="cpt-textarea" id="obs" name="observation" placeholder="Pochette reçue, comptage vérifié…"></textarea></div>
-      <button type="submit" class="cpt-btn primaire"><i class="bi bi-check2-circle"></i> Valider la session</button>
-    </form>
+    <h2>Validation</h2>
+    <div>Cette session sera validée avec le point journalier de sa caisse, par le contrôleur.
+      <a href="{% url 'comptabilite:journee' session.journee.pk %}">Voir la journée</a></div>
   </div>
   {% elif session.statut == 'validee' %}
   <div class="cpt-card">

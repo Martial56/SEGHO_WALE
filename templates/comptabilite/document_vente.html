@@ -23,12 +23,22 @@
     <div class="cpt-actions">
       <a href="{% if retour %}{{ retour }}{% else %}{% url 'comptabilite:documents_ventes' %}{% endif %}" class="cpt-btn"><i class="bi bi-arrow-left"></i> Documents des ventes</a>
       <button type="button" class="cpt-btn" onclick="window.print()"><i class="bi bi-printer"></i> Imprimer</button>
+      {% if doc.statut == 'a_comptabiliser' and peut_comptabiliser %}
+      <form method="post" action="{% url 'comptabilite:comptabiliser_ventes' %}"
+            onsubmit="return confirm('Comptabiliser les ventes de la journée {{ doc.caisse.nom|escapejs }} du {{ doc.date|date:"d/m/Y" }}{% if autres_sessions %} (avec {{ autres_sessions|join:", " }}){% endif %} ? Les écritures seront validées.');">
+        {% csrf_token %}
+        <input type="hidden" name="sessions" value="{{ doc.session.pk }}">
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="cpt-btn primaire"><i class="bi bi-journal-check"></i> Comptabiliser</button>
+      </form>
+      {% endif %}
     </div>
   </div>
 
   <div class="cpt-card dv-entete">
     <div><div class="l">Date</div><div class="v">{{ doc.date|date:'d/m/Y' }}</div></div>
     <div><div class="l">Statut</div><div class="v">{{ doc.statut_libelle }}</div></div>
+    <div><div class="l">Journée de caisse</div><div class="v"><a href="{% url 'comptabilite:journee' doc.session.journee_id %}">{{ doc.session.journee.get_statut_display }}</a>{% if autres_sessions %} <span class="cpt-note">· avec {{ autres_sessions|join:", " }}</span>{% endif %}</div></div>
     <div><div class="l">N° pièce</div><div class="v dv-num">{{ doc.piece }}</div></div>
     <div><div class="l">Client</div><div class="v"><span class="dv-num">{{ doc.numero_client|default:'—' }}</span> {{ doc.intitule_client }}</div></div>
     <div><div class="l">Représentant</div><div class="v">{{ doc.representant|upper }}</div></div>

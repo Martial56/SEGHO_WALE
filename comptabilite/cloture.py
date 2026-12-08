@@ -168,6 +168,13 @@ def controles(exercice):
                                                 statut='ouverte').select_related('caisse')
     for j in journees:
         bloquants.append(f"Journée de caisse non clôturée : {j.caisse} du {j.date_journee:%d/%m/%Y}.")
+    for j in (JourneeCaisse.all_objects.filter(date_journee__range=[exercice.date_debut, exercice.date_fin],
+                                               statut='cloturee').select_related('caisse')):
+        bloquants.append(f"Point journalier non validé par le contrôleur : {j.caisse} du {j.date_journee:%d/%m/%Y}.")
+    for j in (JourneeCaisse.all_objects.filter(date_journee__range=[exercice.date_debut, exercice.date_fin],
+                                               statut='validee', date_comptabilisation__isnull=True)
+              .select_related('caisse')):
+        bloquants.append(f"Ventes non comptabilisées (documents des ventes) : {j.caisse} du {j.date_journee:%d/%m/%Y}.")
     brouillons = Ecriture.all_objects.filter(exercice=exercice, statut='brouillon').count()
     if brouillons:
         bloquants.append(f"{brouillons} écriture(s) en brouillon à valider (Écritures → passage des écritures).")

@@ -181,7 +181,10 @@ def valider(request, pk):
 # ─── Journées ──────────────────────────────────────────────────────────────────
 
 def _peut_voir_journees(user):
-    return regles.peut_encaisser(user) or regles.peut_superviser(user)
+    """Caissières et contrôleur ; le comptable les consulte depuis les
+    documents des ventes."""
+    return (regles.peut_encaisser(user) or regles.peut_superviser(user)
+            or user.has_perm('comptabilite.view_ecriture'))
 
 
 @login_required(login_url='login')
@@ -197,8 +200,10 @@ def journees(request):
           .select_related('caisse', 'cloturee_par').order_by('caisse__nom'))
     lignes = [{'journee': j, 'resume': regles.resume_journee(j)} for j in qs]
     superviseur = regles.peut_superviser(request.user)
-    a_valider = (SessionCaissiere.objects.filter(statut='cloturee')
-                 .select_related('journee__caisse', 'caissiere').order_by('date_cloture')
+    # Points journaliers à contrôler : journées clôturées, toutes dates.
+    a_valider = ([{'journee': j, 'resume': regles.resume_journee(j)}
+                  for j in JourneeCaisse.objects.filter(statut='cloturee')
+                  .select_related('caisse').order_by('date_journee', 'caisse__nom')]
                  if superviseur else [])
     from .models import SortieCaisse
     sorties_a_valider = (SortieCaisse.objects.filter(statut='en_attente')
@@ -227,6 +232,23 @@ def journee_detail(request, pk):
 
 @login_required(login_url='login')
 @require_POST
+def journee_valider(request, pk):
+    """Le contrôleur valide le point journalier de la caisse."""
+    journee = get_object_or_404(JourneeCaisse, pk=pk)
+    try:
+        regles.valider_journee(journee, request.user, request.POST.get('observation', ''))
+    except regles.ErreurCaisse as e:
+        messages.error(request, str(e))
+    else:
+        log_event(journee, request.user, 'Point journalier validé par le contrôleur.', type='statut',
+                  module='comptabilite')
+        messages.success(request, f"Point journalier de {journee} validé : ses ventes sont prêtes "
+                                  "à être comptabilisées.")
+    return redirect(_suite(request, reverse('comptabilite:journee', args=[journee.pk])))
+
+
+@login_required(login_url='login')
+@require_POST
 def journee_cloturer(request, pk):
     journee = get_object_or_404(JourneeCaisse, pk=pk)
     try:
@@ -234,11 +256,18 @@ def journee_cloturer(request, pk):
     except regles.ErreurCaisse as e:
         messages.error(request, str(e))
     else:
-        log_event(journee, request.user, 'Journée de caisse clôturée.', type='statut',
-                  module='comptabilite')
-        messages.success(request, f"Journée {journee} clôturée.")
-        # Les écritures de la journée partent en brouillon, prêtes pour le
-        # passage des écritures du comptable.
+        if journee.statut == 'validee':
+            log_event(journee, request.user, 'Journée de caisse clôturée et point journalier validé '
+                      'par le superviseur.', type='statut', module='comptabilite')
+            messages.success(request, f"Journée {journee} clôturée et validée : ses ventes sont prêtes "
+                                      "à être comptabilisées.")
+        else:
+            log_event(journee, request.user, 'Journée de caisse clôturée.', type='statut',
+                      module='comptabilite')
+            messages.success(request, f"Journée {journee} clôturée : le superviseur doit encore la valider.")
+        # Les autres opérations du jour (sorties, avoirs…) partent en
+        # brouillon ; les ventes de la journée attendent le contrôle du point
+        # journalier, puis la comptabilisation depuis les documents des ventes.
         from .ecritures import generer
         resultat = generer(journee.date_journee, journee.date_journee)
         if resultat['crees']:

@@ -83,47 +83,71 @@ def comptes_tresorerie(request, pk=None):
 @login_required(login_url='login')
 def remises(request):
     """Espèces des caisses remises en banque ou à une autre caisse (petite
-    caisse…). Comme « Règlements à remettre en banque » de Sage : on choisit
-    la caisse et la période, on coche les encaissements à remettre ; sans
-    encaissement coché, on remet un montant libre."""
-    from facturation.models import Caisse, Paiement
+    caisse…), en deux temps comme Sage :
+
+    1. « Sélection des règlements à remettre » : destination, date de
+       remise, caisse (ou toutes), période ; OK affiche la liste ;
+    2. « Règlements à remettre en banque » : une ligne par caisse et par
+       jour, toutes pointées ; on dépointe ce qui ne part pas et on remet.
+       Une remise par caisse.
+    """
+    from facturation.models import Caisse
     _exiger(request.user, 'comptabilite.view_remisebanque')
     aujourdhui = timezone.localdate()
     donnees = request.POST if request.method == 'POST' else request.GET
     caisses = list(Caisse.objects.filter(actif=True).order_by('nom'))
     caisse = next((c for c in caisses if str(c.pk) == donnees.get('caisse')), None)
-    du = _date(donnees.get('du'), aujourdhui)
+    du = _date(donnees.get('du'), aujourdhui.replace(day=1))
     au = _date(donnees.get('au'), aujourdhui)
+    jour = _date(donnees.get('date'), aujourdhui)
+    ct = CompteTresorerie.objects.filter(pk=donnees.get('compte_tresorerie')).first()
+    reference = donnees.get('reference', '').strip()
+    selection = [caisse] if caisse else caisses
+
     if request.method == 'POST':
         _exiger(request.user, 'comptabilite.add_remisebanque')
-        ct = CompteTresorerie.objects.filter(pk=request.POST.get('compte_tresorerie')).first()
-        coches = list(Paiement.objects.filter(pk__in=[p for p in request.POST.getlist('paiement') if p.isdigit()]))
-        montant = _montant(request.POST.get('montant'))
-        jour = _date(request.POST.get('date'), aujourdhui)
-        if caisse is None or ct is None or (montant is None and not coches):
-            messages.error(request, "Caisse, compte de dépôt et montant (ou encaissements cochés) sont obligatoires.")
+        pointees = set(request.POST.getlist('ligne'))
+        lignes = [l for l in regles.reglements_a_remettre(selection, du, au) if l['cle'] in pointees]
+        if ct is None:
+            messages.error(request, "Choisissez « Remis à » (la banque ou la caisse qui reçoit), puis OK.")
+        elif not lignes:
+            messages.error(request, "Pointez au moins un règlement à remettre.")
         else:
-            try:
-                remise = regles.creer_remise(caisse, ct, montant, jour, request.user,
-                                             request.POST.get('reference', '').strip(),
-                                             request.POST.get('observation', ''), paiements=coches)
-            except (regles.ErreurTresorerie, moteur.ErreurCompta) as e:
-                messages.error(request, str(e))
-            else:
-                messages.success(request, f"Remise {remise.numero} enregistrée"
-                                          + (f" ({len(coches)} encaissement(s))" if coches else "")
-                                          + " ; ses deux écritures sont préparées.")
+            par_caisse = {}
+            for l in lignes:
+                par_caisse.setdefault(l['caisse'], []).extend(l['paiements'])
+            faites = []
+            for c, paiements in par_caisse.items():
+                try:
+                    faites.append(regles.creer_remise(c, ct, None, jour, request.user, reference,
+                                                      paiements=paiements))
+                except (regles.ErreurTresorerie, moteur.ErreurCompta) as e:
+                    messages.error(request, f"{c} : {e}")
+            for remise in faites:
+                total = f'{remise.montant:,.0f}'.replace(',', ' ')
+                messages.success(request, f"Remise {remise.numero} enregistrée : {remise.caisse}, {total} F "
+                                          f"remis à {ct.libelle} ; ses deux écritures sont préparées.")
+            if faites:
                 return redirect('comptabilite:remises')
+
+    # OK de la sélection (ou retour d'un refus) : la fenêtre des règlements
+    # à remettre s'ouvre, toutes les lignes pointées.
+    lignes = None
+    if request.method == 'POST' or donnees.get('afficher'):
+        if du > au:
+            messages.error(request, "La période des règlements est inversée.")
+        else:
+            lignes = regles.reglements_a_remettre(selection, du, au)
+            pointees = set(request.POST.getlist('ligne')) if request.method == 'POST' else None
+            for l in lignes:
+                l['pointee'] = pointees is None or l['cle'] in pointees
+
     soldes = {}
     for c in caisses:
         try:
             soldes[c.pk] = regles.disponible_sans_generer(c, aujourdhui)
         except moteur.ErreurCompta:
             soldes[c.pk] = None
-    encaissements = list(regles.encaissements_a_remettre(caisse, du, au)) if caisse else []
-    coches = set(request.POST.getlist('paiement')) if request.method == 'POST' else None
-    for p in encaissements:
-        p.coche = coches is None or str(p.pk) in coches     # tout coché d'office, comme Sage
     liste = list(RemiseBanque.objects.select_related('caisse', 'compte_tresorerie')
                  .prefetch_related('paiements')[:200])
     origines = {e.origine: e for e in Ecriture.objects.select_related('journal').filter(
@@ -134,12 +158,11 @@ def remises(request):
     return render(request, 'comptabilite/remises.html', {
         'remises': liste,
         'caisses': [(c, soldes[c.pk]) for c in caisses], 'caisse': caisse, 'du': du, 'au': au,
-        'encaissements': encaissements,
-        'total_a_remettre': sum((p.montant for p in encaissements), Decimal('0')),
+        'jour': jour, 'ct': ct, 'reference': reference, 'lignes': lignes,
+        'total_a_remettre': sum((l['montant'] for l in lignes or []), Decimal('0')),
         'comptes': (CompteTresorerie.objects.filter(actif=True, type__in=['banque', 'caisse'])
                     .select_related('compte').order_by('type', 'libelle')),
         'transit': moteur.compte('virement_interne'),
-        'aujourdhui': aujourdhui, 'post': request.POST,
     })
 
 

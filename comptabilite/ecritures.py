@@ -401,9 +401,34 @@ def ecriture_paiement(paiement):
 # écriture (générée avant ce schéma) n'y sont pas repris.
 
 def journee_comptabilisable(journee):
-    """Journée clôturée dont toutes les sessions sont validées par le superviseur."""
-    sessions = list(journee.sessions.values_list('statut', flat=True))
-    return journee.statut == 'cloturee' and bool(sessions) and all(s == 'validee' for s in sessions)
+    """Journée dont le contrôleur a validé le point journalier."""
+    return journee.statut == 'validee'
+
+
+def comptabiliser_journee(journee, par):
+    """Le comptable comptabilise les ventes d'une journée de caisse : son
+    écriture de ventes et les écarts de ses sessions sont créés s'ils
+    manquent, puis validés (numéro définitif). Tout ou rien.
+
+    C'est le seul chemin des ventes de caisse vers la comptabilité : la
+    génération de période ne les prépare pas. Rend les écritures validées.
+    """
+    if journee.est_comptabilisee:
+        raise ErreurCompta(f"Les ventes de {journee} sont déjà comptabilisées.")
+    if not journee_comptabilisable(journee):
+        raise ErreurCompta(f"Le point journalier de {journee} n'est pas encore validé par le contrôleur.")
+    with transaction.atomic():
+        ecritures = [Ecriture.all_objects.filter(origine=f'journee:{journee.pk}').first()
+                     or ecriture_journee(journee)]
+        for session in journee.sessions.order_by('numero'):
+            ecritures.append(Ecriture.all_objects.filter(origine=f'ecart:{session.pk}').first()
+                             or ecriture_ecart(session))
+        ecritures = [e for e in ecritures if e is not None]
+        valider([e for e in ecritures if e.statut == 'brouillon'], par)
+        journee.date_comptabilisation = timezone.now()
+        journee.comptabilisee_par = par
+        journee.save(update_fields=['date_comptabilisation', 'comptabilisee_par'])
+    return ecritures
 
 
 def premieres_sessions(facture_ids):
@@ -644,7 +669,7 @@ def generer(debut, fin):
     autres d'être passées.
     """
     from facturation.models import Facture, Paiement
-    from .models import Avoir, SessionCaissiere, SortieCaisse
+    from .models import Avoir, SortieCaisse
 
     taches = []
     factures = (Facture.all_objects.filter(date_emission__date__range=[debut, fin])
@@ -661,10 +686,9 @@ def generer(debut, fin):
     for p in (Paiement.all_objects.filter(date_paiement__date__range=[debut, fin], session__isnull=True)
               .select_related('facture__patient', 'caisse', 'operateur__compte')):
         taches.append((f'Paiement {p.numero}', ecriture_paiement, p))
-    from .models import JourneeCaisse
-    for j in (JourneeCaisse.all_objects.filter(date_journee__range=[debut, fin], statut='cloturee')
-              .select_related('caisse')):
-        taches.append((f'Journée {j.caisse} du {j.date_journee:%d/%m/%Y}', ecriture_journee, j))
+    # Les journées de caisse (ventes et écarts de session) ne sont pas ici :
+    # le comptable les comptabilise depuis les documents des ventes, une fois
+    # le point journalier validé (comptabiliser_journee).
     for a in (Avoir.all_objects.filter(date_creation__date__range=[debut, fin])
               .select_related('facture__patient', 'session__journee__caisse')):
         taches.append((f'Avoir {a.numero}', ecriture_avoir, a))
@@ -692,9 +716,6 @@ def generer(debut, fin):
     for r in (ReglementFournisseur.all_objects.filter(date__range=[debut, fin])
               .select_related('facture__compte_tiers__compte_collectif', 'compte_tresorerie__compte')):
         taches.append((f'Règlement fournisseur {r.numero}', ecriture_reglement_fournisseur, r))
-    for s in (SessionCaissiere.all_objects.filter(date_cloture__date__range=[debut, fin])
-              .exclude(statut='ouverte').select_related('journee__caisse', 'caissiere')):
-        taches.append((f'Session {s.numero}', ecriture_ecart, s))
 
     crees, erreurs = 0, []
     for nom, fonction, objet in taches:

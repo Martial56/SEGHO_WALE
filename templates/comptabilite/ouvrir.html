@@ -43,7 +43,7 @@
           <span class="boite">
             <span class="caisse-nom">{{ c.caisse.nom }}</span>
             <span class="caisse-etat" style="display:block;">
-              {% if c.journee and c.journee.statut == 'cloturee' %}
+              {% if c.journee and not c.journee.est_ouverte %}
                 Journée clôturée
               {% elif c.presentes %}
                 En service avec <b>{{ c.presentes|join:", " }}</b>

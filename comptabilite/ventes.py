@@ -1,16 +1,19 @@
 """Documents des ventes : ce que chaque caisse a vendu, présenté comme les
 « Documents des ventes » de Sage 100 Gestion commerciale.
 
-Un document (type FA) par session de caissière **validée par le
-superviseur** : le client est la caisse, le représentant la caissière, les
-lignes celles des factures encaissées dans la session. Une facture payée en
-plusieurs fois appartient à la session de son premier encaissement, pour ne
-jamais être vendue deux fois ; une facture annulée n'est plus une vente.
+Un document (type FA) par session de caissière clôturée : le client est la
+caisse, le représentant la caissière, les lignes celles des factures
+encaissées dans la session. Une facture payée en plusieurs fois appartient à
+la session de son premier encaissement, pour ne jamais être vendue deux
+fois ; une facture annulée n'est plus une vente.
 
-Le statut suit la comptabilité : « Comptabilisé » quand l'écriture de la
-journée de caisse est validée (ou, pour les ventes d'avant ce schéma, quand
-toutes les écritures des factures et paiements de la session le sont), sinon
-« À comptabiliser ».
+Le statut suit le circuit de la journée de caisse :
+« En attente du contrôle » tant que le contrôleur n'a pas validé le point
+journalier, « À comptabiliser » ensuite, « Comptabilisé » quand le comptable
+a comptabilisé la journée (ou, pour les ventes d'avant ce circuit, quand
+l'écriture de la journée — ou toutes celles des factures et paiements de la
+session — sont validées). Comptabiliser une session comptabilise toute sa
+journée : la caisse du jour est passée d'une seule écriture.
 """
 from collections import OrderedDict
 from decimal import Decimal
@@ -43,21 +46,22 @@ def _factures_par_session(sessions):
 
 
 def _statut(session, facture_ids):
-    """« comptabilise » si l'écriture de la journée (ou, avant elle, toutes
-    les écritures de la session) est validée."""
     from facturation.models import Paiement
     from .models import Ecriture
-    if Ecriture.all_objects.filter(origine=f'journee:{session.journee_id}', statut='validee').exists():
+    journee = session.journee
+    if journee.est_comptabilisee:
+        return 'comptabilise'
+    if Ecriture.all_objects.filter(origine=f'journee:{journee.pk}', statut='validee').exists():
         return 'comptabilise'
     origines = {f'facture:{pk}' for pk in facture_ids}
     origines |= {f'paiement:{pk}' for pk in Paiement.all_objects.filter(session=session).values_list('pk', flat=True)}
-    if not origines:
+    if origines and Ecriture.all_objects.filter(origine__in=origines, statut='validee').count() == len(origines):
         return 'comptabilise'
-    validees = Ecriture.all_objects.filter(origine__in=origines, statut='validee').count()
-    return 'comptabilise' if validees == len(origines) else 'a_comptabiliser'
+    return 'a_comptabiliser' if journee.statut == 'validee' else 'en_attente'
 
 
-STATUTS = OrderedDict([('a_comptabiliser', 'À comptabiliser'), ('comptabilise', 'Comptabilisé')])
+STATUTS = OrderedDict([('en_attente', 'En attente du contrôle'), ('a_comptabiliser', 'À comptabiliser'),
+                       ('comptabilise', 'Comptabilisé')])
 
 
 def _client(caisse, comptes_caisse):
@@ -71,10 +75,10 @@ def _comptes_caisse():
 
 
 def documents(debut, fin, caisse=None, statut=None):
-    """Documents des ventes des sessions validées dont la journée est dans la période."""
+    """Documents des ventes des sessions clôturées dont la journée est dans la période."""
     from facturation.models import LigneFacture
     from .models import SessionCaissiere
-    sessions = list(SessionCaissiere.objects.filter(statut='validee', journee__date_journee__range=[debut, fin])
+    sessions = list(SessionCaissiere.objects.exclude(statut='ouverte').filter(journee__date_journee__range=[debut, fin])
                     .select_related('journee__caisse', 'caissiere')
                     .order_by('-journee__date_journee', 'journee__caisse__nom', 'numero'))
     if caisse:

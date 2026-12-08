@@ -43,7 +43,10 @@ def coupures():
 
 
 class JourneeCaisse(ModeleCentre):
-    STATUT = [('ouverte', 'Ouverte'), ('cloturee', 'Clôturée')]
+    """Une caisse, un jour. Elle passe par trois mains : les caissières
+    l'ouvrent et la clôturent, le contrôleur (superviseur) valide le point
+    journalier, puis le comptable comptabilise ses ventes."""
+    STATUT = [('ouverte', 'Ouverte'), ('cloturee', 'Clôturée'), ('validee', 'Validée')]
 
     caisse = models.ForeignKey('facturation.Caisse', on_delete=models.PROTECT,
                                related_name='journees', verbose_name="Caisse")
@@ -57,12 +60,27 @@ class JourneeCaisse(ModeleCentre):
                                      related_name='journees_caisse_cloturees')
     observations = models.TextField(blank=True)
 
+    # Point journalier validé par le contrôleur (superviseur des caisses).
+    validee_par = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='journees_caisse_validees')
+    date_validation = models.DateTimeField(null=True, blank=True)
+    observation_validation = models.TextField(blank=True)
+
+    # Ventes comptabilisées par le comptable (écritures validées).
+    comptabilisee_par = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                          related_name='journees_caisse_comptabilisees')
+    date_comptabilisation = models.DateTimeField(null=True, blank=True)
+
     def __str__(self):
         return f"{self.caisse} — {self.date_journee:%d/%m/%Y}"
 
     @property
     def est_ouverte(self):
         return self.statut == 'ouverte'
+
+    @property
+    def est_comptabilisee(self):
+        return self.date_comptabilisation is not None
 
     def sessions_ouvertes(self):
         return self.sessions.filter(statut='ouverte')

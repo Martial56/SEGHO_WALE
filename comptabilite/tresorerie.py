@@ -21,6 +21,7 @@ from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
 from django.db.models import Q, Sum
+from django.utils import timezone
 
 from .models import Compte, Ecriture, LigneEcriture, LigneReleve
 
@@ -69,14 +70,20 @@ def position(fin):
 
 def especes_en_attente(caisse, jour):
     """Espèces encaissées en session dont la journée n'est pas encore
-    comptabilisée (son écriture ne naît qu'à la validation de la journée)."""
+    comptabilisée (son écriture ne naît qu'à la comptabilisation de la
+    journée), corrigées des écarts de clôture qui attendent la leur."""
     from facturation.models import Paiement
-    origines = set(Ecriture.all_objects.filter(origine__regex=r'^(journee|paiement):')
+    from .models import SessionCaissiere
+    origines = set(Ecriture.all_objects.filter(origine__regex=r'^(journee|paiement|ecart):')
                    .values_list('origine', flat=True))
-    return sum((p.montant for p in Paiement.all_objects.filter(
+    especes = sum((p.montant for p in Paiement.all_objects.filter(
         caisse=caisse, mode_paiement='especes', session__isnull=False, date_paiement__date__lte=jour,
         reglement_assurance__isnull=True).select_related('session')
         if f'journee:{p.session.journee_id}' not in origines and f'paiement:{p.pk}' not in origines), ZERO)
+    ecarts = sum((s.ecart for s in SessionCaissiere.all_objects.filter(
+        journee__caisse=caisse, journee__date_journee__lte=jour, ecart__isnull=False).exclude(ecart=0)
+        if f'ecart:{s.pk}' not in origines), ZERO)
+    return especes + ecarts
 
 
 def disponible_sans_generer(caisse, jour):
@@ -102,6 +109,22 @@ def encaissements_a_remettre(caisse, debut, fin):
     return (Paiement.objects.filter(caisse=caisse, mode_paiement='especes', reglement_assurance__isnull=True,
                                     date_paiement__date__range=[debut, fin], remises__isnull=True)
             .select_related('facture__patient', 'session__caissiere').order_by('date_paiement', 'pk'))
+
+
+def reglements_a_remettre(caisses, debut, fin):
+    """La liste « Règlements à remettre en banque » de Sage : les
+    encaissements en espèces pas encore remis, une ligne par caisse et par
+    jour. Chaque ligne : {'cle', 'caisse', 'date', 'mode', 'montant', 'paiements'}."""
+    lignes = {}
+    for caisse in caisses:
+        for p in encaissements_a_remettre(caisse, debut, fin):
+            jour = timezone.localdate(p.date_paiement)
+            ligne = lignes.setdefault((caisse.nom, jour, caisse.pk), {
+                'cle': f'{caisse.pk}:{jour.isoformat()}', 'caisse': caisse, 'date': jour,
+                'mode': 'Espèces', 'montant': ZERO, 'paiements': []})
+            ligne['montant'] += p.montant
+            ligne['paiements'].append(p)
+    return [lignes[k] for k in sorted(lignes)]
 
 
 def _paiements_remis(caisse, paiements):

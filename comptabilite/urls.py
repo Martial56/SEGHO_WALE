@@ -19,6 +19,7 @@ urlpatterns = [
     path('', vues_ventes.accueil, name='accueil'),
     path('ventes/', vues_ventes.documents_ventes, name='documents_ventes'),
     path('ventes/<int:pk>/', vues_ventes.document_vente, name='document_vente'),
+    path('ventes/comptabiliser/', vues_ventes.comptabiliser, name='comptabiliser_ventes'),
     path('configuration/motifs/<str:nature>/', views.motifs, name='motifs'),
     path('configuration/motifs/<str:nature>/<int:pk>/', views.motifs, name='motif_modifier'),
     path('ecritures/', vues_compta.ecritures, name='ecritures'),
@@ -86,4 +87,5 @@ urlpatterns = [
     path('journees/<int:pk>/', views.journee_detail, name='journee'),
     path('journees/<int:pk>/cloturer/', views.journee_cloturer, name='journee_cloturer'),
     path('journees/<int:pk>/rouvrir/', views.journee_rouvrir, name='journee_rouvrir'),
+    path('journees/<int:pk>/valider/', views.journee_valider, name='journee_valider'),
 ]

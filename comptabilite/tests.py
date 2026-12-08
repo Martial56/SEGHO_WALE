@@ -321,6 +321,77 @@ class TestJournee(TestCase):
         regles.rouvrir_journee(self.journee, self.chef)
         self.assertEqual(self.journee.statut, 'ouverte')
 
+    def _cloturer_tout(self):
+        regles.cloturer_session(self.s_awa, self.awa, {}, Decimal('0'))
+        regles.cloturer_session(self.s_mariam, self.mariam, {}, Decimal('0'))
+        regles.cloturer_journee(self.journee, self.mariam)
+
+    def test_le_controleur_valide_le_point_journalier(self):
+        regles.cloturer_session(self.s_awa, self.awa, {}, Decimal('0'))
+        with self.assertRaises(regles.ErreurCaisse):           # journée pas encore clôturée
+            regles.valider_journee(self.journee, self.chef)
+        regles.cloturer_session(self.s_mariam, self.mariam, {}, Decimal('0'))
+        regles.cloturer_journee(self.journee, self.mariam)
+        with self.assertRaises(regles.ErreurCaisse):           # une caissière n'est pas contrôleur
+            regles.valider_journee(self.journee, self.awa)
+        regles.valider_journee(self.journee, self.chef, 'Pochettes reçues')
+        self.journee.refresh_from_db()
+        self.assertEqual((self.journee.statut, self.journee.validee_par), ('validee', self.chef))
+        # D'un seul geste, toutes les sessions de la journée.
+        self.assertEqual(set(SessionCaissiere.objects.filter(journee=self.journee)
+                             .values_list('statut', flat=True)), {'validee'})
+        with self.assertRaises(regles.ErreurCaisse):
+            regles.valider_journee(self.journee, self.chef)
+
+    def test_la_cloture_du_superviseur_vaut_validation(self):
+        regles.cloturer_session(self.s_awa, self.awa, {}, Decimal('0'))
+        regles.cloturer_session(self.s_mariam, self.mariam, {}, Decimal('0'))
+        regles.cloturer_journee(self.journee, self.chef, 'RAS')
+        self.journee.refresh_from_db()
+        self.assertEqual((self.journee.statut, self.journee.validee_par), ('validee', self.chef))
+        self.assertEqual(set(SessionCaissiere.objects.filter(journee=self.journee)
+                             .values_list('statut', flat=True)), {'validee'})
+
+    def test_affichage_de_la_journee(self):
+        from facturation.models import Facture
+        _payer(self.awa, _facture(Decimal('3000')), 3000)
+        regles.cloturer_session(self.s_awa, self.awa, {'b2000': 1, 'p500': 2}, Decimal('3000'))
+        regles.cloturer_session(self.s_mariam, self.mariam, {'p500': 1}, Decimal('500'),
+                                justification='Trouvé')
+        resume = regles.resume_journee(self.journee)
+        self.assertEqual(resume['totaux']['par_nature'],
+                         [(dict(Facture.TYPE)['consultation'], Decimal('3000'))])
+        self.assertEqual([(b['libelle'], b['par_pochette'], b['nombre'], b['montant']) for b in resume['billetage']],
+                         [('Billet de 2 000 F', [1, 0], 1, Decimal('2000')),
+                          ('Pièce de 500 F', [2, 1], 3, Decimal('1500'))])
+        page = _client(self.chef).get(reverse('comptabilite:journee', args=[self.journee.pk])).content.decode()
+        for titre in ('Par mode de paiement', 'Par nature de prestation', 'Comptage des pochettes', 'Par caissière',
+                      'Clôturer et valider la journée'):
+            self.assertIn(titre, page)
+        self.assertLess(page.index('Par mode de paiement'), page.index('Par nature de prestation'))
+        self.assertLess(page.index('Par nature de prestation'), page.index('Comptage des pochettes'))
+        self.assertLess(page.index('Comptage des pochettes'), page.index('Par caissière'))
+
+    def test_rouvrir_annule_le_controle(self):
+        self._cloturer_tout()
+        regles.valider_journee(self.journee, self.chef)
+        regles.rouvrir_journee(self.journee, self.chef)
+        self.journee.refresh_from_db()
+        self.assertEqual((self.journee.statut, self.journee.validee_par), ('ouverte', None))
+
+    def test_ecran_de_validation(self):
+        self._cloturer_tout()
+        client = _client(self.chef)
+        self.assertIn('Points journaliers à valider', client.get(reverse('comptabilite:journees')).content.decode())
+        self.assertIn('Valider le point journalier',
+                      client.get(reverse('comptabilite:journee', args=[self.journee.pk])).content.decode())
+        _client(self.awa).post(reverse('comptabilite:journee_valider', args=[self.journee.pk]))
+        self.journee.refresh_from_db()
+        self.assertEqual(self.journee.statut, 'cloturee')      # refusé à la caissière
+        client.post(reverse('comptabilite:journee_valider', args=[self.journee.pk]), {'observation': 'OK'})
+        self.journee.refresh_from_db()
+        self.assertEqual((self.journee.statut, self.journee.observation_validation), ('validee', 'OK'))
+
     def test_ecrans(self):
         client = _client(self.chef)
         self.assertEqual(client.get(reverse('comptabilite:journees')).status_code, 200)
@@ -656,13 +727,18 @@ class TestEcrituresAutomatiques(TestCase):
 
     def test_generation_sans_doublon_et_equilibree(self):
         _payer(self.awa, self._facture_avec_remise(), 8000)
-        self.assertEqual(moteur.generer(self.jour, self.jour)['crees'], 0)    # journée pas encore validée
+        self.assertEqual(moteur.generer(self.jour, self.jour)['crees'], 0)    # les ventes de caisse attendent
         regles.cloturer_session(self.session, self.awa, {}, Decimal('8000'))
-        regles.valider_session(self.session, _superviseur())
         regles.cloturer_journee(self.session.journee, self.awa)
-        premiere = moteur.generer(self.jour, self.jour)
-        self.assertEqual(premiere['crees'], 1)                                 # une écriture pour la journée
-        self.assertEqual(moteur.generer(self.jour, self.jour)['crees'], 0)
+        chef = _superviseur()
+        with self.assertRaises(moteur.ErreurCompta):                          # point journalier pas validé
+            moteur.comptabiliser_journee(self.session.journee, chef)
+        regles.valider_journee(self.session.journee, chef)
+        self.assertEqual(moteur.generer(self.jour, self.jour)['crees'], 0)    # jamais par la génération
+        comptabilisees = moteur.comptabiliser_journee(self.session.journee, chef)
+        self.assertEqual([e.statut for e in comptabilisees], ['validee'])      # une écriture pour la journée
+        with self.assertRaises(moteur.ErreurCompta):
+            moteur.comptabiliser_journee(self.session.journee, chef)
         for e in Ecriture.objects.all():
             debit, credit = e.totaux()
             self.assertEqual(debit, credit)
@@ -673,13 +749,22 @@ class TestEcrituresAutomatiques(TestCase):
         moteur.generer(self.jour, self.jour)
         self.assertFalse(Ecriture.objects.filter(origine=f'facture:{facture.pk}').exists())
 
-    def test_la_cloture_de_la_journee_prepare_les_ecritures(self):
+    def test_la_cloture_de_la_journee_ne_comptabilise_pas_les_ventes(self):
         _payer(self.awa, _facture(Decimal('3000')), 3000)
-        regles.cloturer_session(self.session, self.awa, {}, Decimal('3000'))
-        regles.valider_session(self.session, _superviseur())
+        regles.cloturer_session(self.session, self.awa, {}, Decimal('2500'), justification='Monnaie')
         _client(self.awa).post(reverse('comptabilite:journee_cloturer', args=[self.session.journee_id]))
-        self.assertEqual(list(Ecriture.objects.filter(statut='brouillon').values_list('origine', flat=True)),
-                         [f'journee:{self.session.journee_id}'])
+        self.assertFalse(Ecriture.objects.exists())
+
+    def test_comptabiliser_passe_aussi_les_ecarts(self):
+        _payer(self.awa, _facture(Decimal('3000')), 3000)
+        regles.cloturer_session(self.session, self.awa, {}, Decimal('2500'), justification='Monnaie')
+        regles.cloturer_journee(self.session.journee, self.awa)
+        chef = _superviseur()
+        regles.valider_journee(self.session.journee, chef)
+        moteur.comptabiliser_journee(self.session.journee, chef)
+        self.assertEqual(sorted(Ecriture.objects.filter(statut='validee').values_list('origine', flat=True)),
+                         [f'ecart:{self.session.pk}', f'journee:{self.session.journee_id}'])
+        self.assertTrue(JourneeCaisse.objects.get(pk=self.session.journee_id).est_comptabilisee)
 
 
 class TestPassageDesEcritures(TestCase):
@@ -751,8 +836,8 @@ class TestEtats(TestCase):
         _payer(self.awa, _facture(Decimal('2000')), 2000, mode='mobile_money')
         self.impayee = _facture(Decimal('7000'))
         regles.cloturer_session(session, self.awa, {}, Decimal('3500'), justification='Monnaie')
-        regles.valider_session(session, self.chef)
         regles.cloturer_journee(session.journee, self.chef)
+        moteur.comptabiliser_journee(session.journee, self.chef)
         jour = timezone.localdate()
         moteur.generer(jour, jour)
         moteur.valider(list(Ecriture.objects.all()), self.chef)
@@ -1067,10 +1152,10 @@ class TestAssurances(TestCase):
         tiers.enregistrer_reglement(self.mugef, Decimal('8000'), jour, 'virement', self.comptable)
         session = SessionCaissiere.objects.get()
         regles.cloturer_session(session, self.awa, {}, Decimal('2000'))
-        regles.valider_session(session, self.comptable)
         regles.cloturer_journee(session.journee, self.comptable)
         resultat = moteur.generer(jour, jour)
         self.assertEqual(resultat['erreurs'], [])
+        moteur.ecriture_journee(session.journee)
         # La journée : la part patient est encaissée (41250000 soldé dans l'écriture),
         # la part de l'assureur reste due par lui.
         vente = Ecriture.objects.get(origine=f'journee:{session.journee_id}')
@@ -1167,8 +1252,8 @@ class TestTresorerie(TestCase):
         self.assertEqual(treso.solde_comptable(caisse), Decimal('-30000'))
         session = SessionCaissiere.objects.get()
         regles.cloturer_session(session, self.awa, {}, Decimal('40000'))   # comptés à la clôture de session
-        regles.valider_session(session, self.admin)
         regles.cloturer_journee(session.journee, self.admin)
+        moteur.comptabiliser_journee(session.journee, self.admin)
         moteur.generer(self.jour, self.jour)
         self.assertEqual(treso.solde_comptable(caisse), Decimal('10000'))
         self.assertEqual(treso.solde_comptable(self.banque.compte), Decimal('30000'))
@@ -1176,7 +1261,7 @@ class TestTresorerie(TestCase):
 
     def test_le_montant_propose_est_celui_de_la_caisse(self):
         page = self.client_admin.get(reverse('comptabilite:remises')).content.decode()
-        self.assertIn(f'value="{self.caisse.pk}" data-montant="40000"', page)   # encaissé, pas encore comptabilisé
+        self.assertIn('40 000 F en caisse', page.replace('\xa0', ' ').replace('\u202f', ' '))   # encaissé, pas encore comptabilisé
 
     def test_pas_de_remise_au_dela_de_la_caisse(self):
         with self.assertRaises(treso.ErreurTresorerie):
@@ -1225,8 +1310,9 @@ class TestTresorerie(TestCase):
         for code in ('position_tresorerie', 'rapprochement', 'rejets_assurances'):
             self.assertEqual(self.client_admin.get(reverse('comptabilite:etat', args=[code])).status_code, 200, code)
         self.client_admin.post(reverse('comptabilite:remises'), {
-            'caisse': self.caisse.pk, 'compte_tresorerie': self.banque.pk, 'montant': '10000',
-            'date': self.jour.isoformat(), 'reference': 'BV-9'})
+            'caisse': self.caisse.pk, 'compte_tresorerie': self.banque.pk, 'date': self.jour.isoformat(),
+            'du': self.jour.isoformat(), 'au': self.jour.isoformat(), 'reference': 'BV-9',
+            'ligne': f'{self.caisse.pk}:{self.jour.isoformat()}'})
         self.assertTrue(RemiseBanque.objects.filter(reference='BV-9').exists())
         html = self.client_admin.get(reverse('comptabilite:tresorerie')).content.decode()
         nav = html[html.index('<nav class="o-nav">'):html.index('</nav>')]
@@ -1829,14 +1915,16 @@ class TestDocumentsDesVentes(TestCase):
         from . import ventes
         return ventes.documents(jour, jour)
 
-    def test_seules_les_sessions_validees(self):
-        self.assertEqual(self._documents(), [])
+    def test_le_statut_suit_le_circuit_de_la_journee(self):
+        self.assertEqual(self._documents(), [])                 # session ouverte : pas encore de document
         regles.cloturer_session(self.session, self.awa, {}, Decimal('800'))
-        self.assertEqual(self._documents(), [])
-        regles.valider_session(self.session, self.chef)
         docs = self._documents()
         self.assertEqual(len(docs), 1)
-        d = docs[0]
+        self.assertEqual(docs[0]['statut'], 'en_attente')       # le contrôleur n'est pas passé
+        regles.cloturer_journee(self.session.journee, self.awa)
+        self.assertEqual(self._documents()[0]['statut'], 'en_attente')
+        regles.valider_journee(self.session.journee, self.chef)
+        d = self._documents()[0]
         self.assertEqual((d['piece'], d['type'], d['statut'], d['total'], d['nb_factures']),
                          (self.session.numero, 'FA', 'a_comptabiliser', Decimal('800'), 2))
         self.assertEqual(d['intitule_client'], 'CLIENT CAISSE PHARMACIE')
@@ -1861,13 +1949,34 @@ class TestDocumentsDesVentes(TestCase):
         totaux = {d['piece']: d['total'] for d in self._documents()}
         self.assertEqual(totaux, {self.session.numero: Decimal('1800'), autre.numero: Decimal('0')})
 
-    def test_comptabilise_quand_les_ecritures_sont_validees(self):
+    def test_le_comptable_comptabilise_toute_la_journee(self):
+        mariam = _caissiere('mariam')
+        autre = regles.ouvrir_session(mariam, self.caisse, Decimal('0'))
+        _payer(mariam, self._facture([('GANTS', 1, 200)]), 200)
+        self._valider()
+        regles.cloturer_session(autre, mariam, {}, Decimal('200'))
+        regles.cloturer_journee(self.session.journee, self.awa)
+        url = reverse('comptabilite:comptabiliser_ventes')
+        _client(self.admin).post(url, {'sessions': [self.session.pk]})       # pas encore contrôlée
+        self.assertFalse(Ecriture.objects.exists())
+        regles.valider_journee(self.session.journee, self.chef)
+        _client(self.admin).post(url, {'sessions': [self.session.pk]})       # une seule session cochée
+        self.assertEqual({d['piece']: d['statut'] for d in self._documents()},
+                         {self.session.numero: 'comptabilise', autre.numero: 'comptabilise'})
+        e = Ecriture.objects.get(origine=f'journee:{self.session.journee_id}')
+        self.assertEqual((e.statut, e.validee_par), ('validee', self.admin))
+
+    def test_comptabiliser_demande_le_droit_de_passer_les_ecritures(self):
         self._valider()
         regles.cloturer_journee(self.session.journee, self.chef)
-        jour = timezone.localdate()
-        moteur.generer(jour, jour)
-        moteur.valider(list(Ecriture.objects.filter(statut='brouillon')), self.admin)
-        self.assertEqual(self._documents()[0]['statut'], 'comptabilise')
+        lecteur = _perm(User.objects.create_user('lecteur', password='x'), 'comptabilite', 'view_ecriture')
+        page = _client(lecteur).get(reverse('comptabilite:documents_ventes')).content.decode()
+        self.assertNotIn('Comptabiliser la sélection', page)
+        self.assertIn('Comptabiliser la sélection',
+                      _client(self.admin).get(reverse('comptabilite:documents_ventes')).content.decode())
+        r = _client(lecteur).post(reverse('comptabilite:comptabiliser_ventes'), {'sessions': [self.session.pk]})
+        self.assertEqual(r.status_code, 403)
+        self.assertFalse(Ecriture.objects.exists())
 
     def test_ecrans(self):
         self._valider()
@@ -1880,7 +1989,7 @@ class TestDocumentsDesVentes(TestCase):
         self.assertIn(self.f1.numero, detail)
         self.assertEqual(_client(self.awa).get(reverse('comptabilite:documents_ventes')).status_code, 403)
 
-    def test_session_non_validee_introuvable(self):
+    def test_session_ouverte_introuvable(self):
         r = _client(self.admin).get(reverse('comptabilite:document_vente', args=[self.session.pk]))
         self.assertEqual(r.status_code, 404)
 
@@ -2326,7 +2435,6 @@ class TestEcritureDeLaJournee(TestCase):
 
     def _fermer(self, especes):
         regles.cloturer_session(self.session, self.awa, {}, Decimal(especes))
-        regles.valider_session(self.session, self.chef)
         regles.cloturer_journee(self.session.journee, self.chef)
 
     def test_une_seule_ecriture_au_nom_du_client_de_la_caisse(self):
@@ -2335,8 +2443,7 @@ class TestEcritureDeLaJournee(TestCase):
         _payer(self.awa, b, 1000)                       # 2 000 restent dus
         self.assertIsNone(moteur.ecriture_journee(self.session.journee))   # journée pas encore validée
         self._fermer(6000)
-        resultat = moteur.generer(self.jour, self.jour)
-        self.assertEqual(resultat['erreurs'], [])
+        moteur.ecriture_journee(self.session.journee)
         self.assertEqual(Ecriture.objects.count(), 1)
         e = Ecriture.objects.get()
         self.assertEqual((e.origine, e.journal.code), (f'journee:{self.session.journee.pk}', 'CAI AC'))
@@ -2344,7 +2451,7 @@ class TestEcritureDeLaJournee(TestCase):
         self.assertEqual(_lignes(e), {caisse: (Decimal('6000'), 0), '41250000': (Decimal('2000'), 0),
                                       '70520100': (0, Decimal('8000'))})
         self.assertEqual(LigneEcriture.objects.get(compte__numero='41250000').compte_tiers.numero, '41250007')
-        self.assertEqual(moteur.generer(self.jour, self.jour)['crees'], 0)       # jamais deux fois
+        self.assertIsNone(moteur.ecriture_journee(self.session.journee))          # jamais deux fois
         from . import ventes
         moteur.valider([e], self.admin)
         self.assertEqual(ventes.documents(self.jour, self.jour)[0]['statut'], 'comptabilise')
@@ -2368,7 +2475,7 @@ class TestEcritureDeLaJournee(TestCase):
         regles.rouvrir_journee(self.session.journee, self.chef)        # brouillon : retiré
         self.assertFalse(Ecriture.objects.filter(pk=e.pk).exists())
         regles.cloturer_journee(self.session.journee, self.chef)
-        moteur.valider([moteur.ecriture_journee(self.session.journee)], self.admin)
+        moteur.comptabiliser_journee(self.session.journee, self.admin)
         with self.assertRaises(regles.ErreurCaisse):
             regles.rouvrir_journee(self.session.journee, self.chef)
 
@@ -2649,21 +2756,40 @@ class TestRemiseParEncaissements(TestCase):
     def test_liste_des_encaissements_a_remettre(self):
         a_remettre = list(treso.encaissements_a_remettre(self.caisse, self.jour, self.jour))
         self.assertEqual(sorted(p.montant for p in a_remettre), [Decimal('4000'), Decimal('10000')])   # pas le Mobile Money
-        page = self.client_admin.get(reverse('comptabilite:remises'),
-                                     {'caisse': self.caisse.pk, 'du': self.jour, 'au': self.jour}).content.decode()
-        self.assertEqual(page.count('class="rem-case" checked'), 2)
-        self.assertIn('14 000 F', page.replace(' ', ' ').replace('\xa0', ' '))
+        page = self.client_admin.get(reverse('comptabilite:remises')).content.decode()
+        self.assertIn('Sélection des règlements à remettre', page)
+        self.assertNotIn('Règlements à remettre en banque', page)      # la fenêtre attend OK
+        # OK : une ligne par caisse et par jour, pointée d'office.
+        page = self.client_admin.get(reverse('comptabilite:remises'), {
+            'afficher': 1, 'compte_tresorerie': self.petite.pk, 'du': self.jour, 'au': self.jour}).content.decode()
+        self.assertIn('Règlements à remettre en banque', page)
+        self.assertEqual(page.count('class="rem-case" data-montant="14000" checked'), 1)
+        self.assertIn('Remettre en banque</button>', page)
+
+    def _remettre(self):
+        return self.client_admin.post(reverse('comptabilite:remises'), {
+            'caisse': '', 'compte_tresorerie': self.petite.pk, 'date': self.jour.isoformat(),
+            'du': self.jour.isoformat(), 'au': self.jour.isoformat(),
+            'ligne': f'{self.caisse.pk}:{self.jour.isoformat()}'})
+
+    def test_ok_remet_tous_les_reglements_de_la_periode(self):
+        self._remettre()
+        remise = RemiseBanque.objects.get()
+        self.assertEqual(remise.montant, Decimal('14000'))                     # pas le Mobile Money
+        self.assertEqual(sorted(p.montant for p in remise.paiements.all()), [Decimal('4000'), Decimal('10000')])
+        sortie = Ecriture.objects.get(origine=f'remise_sortie:{remise.pk}')
+        self.assertEqual(_lignes(sortie)['58800000'], (Decimal('14000'), 0))
+        # Remis une fois, ils ne se représentent plus.
+        self.assertEqual(list(treso.encaissements_a_remettre(self.caisse, self.jour, self.jour)), [])
+        self._remettre()
+        self.assertEqual(RemiseBanque.objects.count(), 1)
 
     def test_remise_des_encaissements_coches(self):
         dix_mille = Paiement.objects.get(montant=10000)
-        self.client_admin.post(reverse('comptabilite:remises'), {
-            'caisse': self.caisse.pk, 'compte_tresorerie': self.petite.pk, 'date': self.jour.isoformat(),
-            'paiement': [dix_mille.pk], 'montant': '99999'})           # le montant suit la sélection
+        treso.creer_remise(self.caisse, self.petite, None, self.jour, self.admin, paiements=[dix_mille])
         remise = RemiseBanque.objects.get()
         self.assertEqual(remise.montant, Decimal('10000'))
         self.assertEqual(list(remise.paiements.all()), [dix_mille])
-        sortie = Ecriture.objects.get(origine=f'remise_sortie:{remise.pk}')
-        self.assertEqual(_lignes(sortie)['58800000'], (Decimal('10000'), 0))
         # Remis une fois, il ne se représente plus.
         self.assertEqual([p.montant for p in treso.encaissements_a_remettre(self.caisse, self.jour, self.jour)],
                          [Decimal('4000')])
@@ -2682,8 +2808,7 @@ class TestRemiseParEncaissements(TestCase):
     def test_numero_de_facture_de_l_ecriture_de_journee(self):
         session = SessionCaissiere.objects.get()
         regles.cloturer_session(session, self.awa, {}, Decimal('14000'))
-        regles.valider_session(session, self.admin)
         regles.cloturer_journee(session.journee, self.admin)
-        moteur.generer(self.jour, self.jour)
+        moteur.ecriture_journee(session.journee)
         ecriture = Ecriture.objects.get(origine=f'journee:{session.journee_id}')
         self.assertEqual(ecriture.numero_facture, session.numero)

@@ -78,20 +78,21 @@
 
   {% if a_valider %}
   <div class="cpt-card">
-    <h2>Sessions clôturées à valider</h2>
+    <h2>Points journaliers à valider</h2>
     <table class="cpt-table">
-      <thead><tr><th>Date</th><th>Caisse</th><th>Caissière</th><th class="num">Attendu</th><th class="num">Compté</th><th class="num">Écart</th></tr></thead>
+      <thead><tr><th>Date</th><th>Caisse</th><th class="num">Sessions</th><th class="num">Total encaissé</th><th class="num">Attendu</th><th class="num">Compté</th><th class="num">Écart</th></tr></thead>
       <tbody>
-        {% for s in a_valider %}
-        <tr class="lien" onclick="location.href='{% url 'comptabilite:session' s.pk %}'">
-          <td>{{ s.journee.date_journee|date:"d/m/Y" }}</td>
-          <td>{{ s.caisse.nom }}</td>
-          <td>{{ s.nom_caissiere }}</td>
-          <td class="num">{{ s.montant_theorique|floatformat:0|intcomma }} F</td>
-          <td class="num">{{ s.montant_compte|floatformat:0|intcomma }} F</td>
-          <td class="num {% if s.ecart < 0 %}ecart-neg{% elif s.ecart > 0 %}ecart-pos{% else %}ecart-nul{% endif %}">{{ s.ecart|floatformat:0|intcomma }} F</td>
+        {% for l in a_valider %}{% with j=l.journee t=l.resume.totaux %}
+        <tr class="lien" onclick="location.href='{% url 'comptabilite:journee' j.pk %}'">
+          <td>{{ j.date_journee|date:"d/m/Y" }}</td>
+          <td>{{ j.caisse.nom }}</td>
+          <td class="num">{{ l.resume.lignes|length }}</td>
+          <td class="num">{{ t.total_encaisse|floatformat:0|intcomma }} F</td>
+          <td class="num">{{ t.attendu|floatformat:0|intcomma }} F</td>
+          <td class="num">{{ t.compte|floatformat:0|intcomma }} F</td>
+          <td class="num {% if t.ecart < 0 %}ecart-neg{% elif t.ecart > 0 %}ecart-pos{% else %}ecart-nul{% endif %}">{{ t.ecart|floatformat:0|intcomma }} F</td>
         </tr>
-        {% endfor %}
+        {% endwith %}{% endfor %}
       </tbody>
     </table>
   </div>

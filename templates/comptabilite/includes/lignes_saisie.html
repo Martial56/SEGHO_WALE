@@ -1,9 +1,10 @@
 {% comment %}
 Table de saisie des lignes d'une écriture, partagée par l'opération diverse,
 l'équilibrage d'un bon de sortie et la saisie dans un journal.
-Contexte : `lignes` (dicts compte, libelle, tiers, convention, debit, credit),
+Contexte : `lignes` (dicts compte, tiers, convention, debit, credit),
 `comptes`, `plan_tiers`, `conventions` ; en option `montant_attendu` (le total
-doit l'égaler). Les boutons marqués `data-equilibre` restent grisés tant que
+doit l'égaler). Pas de libellé de ligne : comme dans Sage, chaque ligne
+porte le libellé de l'écriture. Les boutons marqués `data-equilibre` restent grisés tant que
 débit ≠ crédit — le serveur refait le contrôle.
 {% endcomment %}
 <style>
@@ -16,12 +17,11 @@ débit ≠ crédit — le serveur refait le contrôle.
 <datalist id="liste-comptes">{% for c in comptes %}<option value="{{ c.numero }} {{ c.intitule }}">{% endfor %}</datalist>
 <div style="overflow-x:auto;">
 <table class="cpt-table od-table" data-montant-attendu="{% if montant_attendu %}{{ montant_attendu|floatformat:'0u' }}{% endif %}">
-  <thead><tr><th style="width:30%;">Compte</th><th>Libellé de ligne</th><th>Tiers</th><th>Convention</th><th class="num" style="width:12%;">Débit</th><th class="num" style="width:12%;">Crédit</th></tr></thead>
+  <thead><tr><th style="width:34%;">Compte</th><th>Tiers</th><th>Convention</th><th class="num" style="width:12%;">Débit</th><th class="num" style="width:12%;">Crédit</th></tr></thead>
   <tbody class="od-lignes">
     {% for l in lignes %}
     <tr>
       <td><input list="liste-comptes" name="compte_{{ forloop.counter0 }}" value="{{ l.compte }}" placeholder="Numéro ou intitulé"></td>
-      <td><input name="libelle_{{ forloop.counter0 }}" value="{{ l.libelle }}"></td>
       <td><input name="tiers_{{ forloop.counter0 }}" value="{{ l.tiers }}" list="liste-tiers" autocomplete="off" title="Compte tiers (classe 4) choisi dans la liste, ou un simple nom"></td>
       <td><select name="convention_{{ forloop.counter0 }}" class="cpt-input" style="font-size:12px;padding:5px 6px;width:100%;">
         <option value="">—</option>{% for c in conventions %}<option value="{{ c.pk }}" {% if l.convention == c.pk|stringformat:'s' %}selected{% endif %}>{{ c.code }}</option>{% endfor %}</select></td>
@@ -30,7 +30,7 @@ débit ≠ crédit — le serveur refait le contrôle.
     </tr>
     {% endfor %}
   </tbody>
-  <tfoot><tr><td colspan="4"><button type="button" class="cpt-btn od-ajouter">+ Ligne</button> <span class="cpt-note od-equilibre"></span></td>
+  <tfoot><tr><td colspan="3"><button type="button" class="cpt-btn od-ajouter">+ Ligne</button> <span class="cpt-note od-equilibre"></span></td>
     <td class="num od-total od-total-debit">0</td><td class="num od-total od-total-credit">0</td></tr></tfoot>
 </table>
 </div>

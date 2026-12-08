@@ -19,7 +19,7 @@
   <div class="cpt-head">
     <div>
       <h1 class="cpt-title">Documents des ventes</h1>
-      <div class="cpt-sub">Une facture par session de caissière validée par le superviseur : le client est la caisse, le représentant la caissière.</div>
+      <div class="cpt-sub">Une facture par session de caissière clôturée : le client est la caisse, le représentant la caissière. Elle se comptabilise une fois le point journalier validé par le contrôleur.</div>
     </div>
   </div>
 
@@ -37,14 +37,25 @@
     <button class="cpt-btn">Afficher</button>
   </form>
 
+  <form method="post" action="{% url 'comptabilite:comptabiliser_ventes' %}" id="dv-form"
+        onsubmit="return confirm('Comptabiliser les documents cochés ? Chacun emporte toutes les sessions de sa journée de caisse, et les écritures sont validées (numéro définitif).');">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  {% if peut_comptabiliser %}
+  <div class="cpt-actions" style="margin-bottom:10px;align-items:center;">
+    <button class="cpt-btn primaire" id="dv-btn" disabled><i class="bi bi-journal-check"></i> Comptabiliser la sélection</button>
+    <span class="cpt-note">Une caisse est passée d'une seule écriture par jour : cocher une session coche toute sa journée.</span>
+  </div>
+  {% endif %}
   <div class="cpt-card" style="padding:0;overflow-x:auto;">
     <table class="cpt-table">
-      <thead><tr><th>Type</th><th>Statut</th><th>N° pièce</th><th>Date</th><th>N° client</th><th>Intitulé client</th><th>Représentant</th><th class="num">Factures</th><th class="num">Total TTC</th></tr></thead>
+      <thead><tr>{% if peut_comptabiliser %}<th style="width:28px;"><input type="checkbox" id="dv-tout" title="Tout cocher"></th>{% endif %}<th>Type</th><th>Statut</th><th>N° pièce</th><th>Date</th><th>N° client</th><th>Intitulé client</th><th>Représentant</th><th class="num">Factures</th><th class="num">Total TTC</th></tr></thead>
       <tbody>
         {% for d in documents %}
         <tr class="lien" onclick="location.href='{% url 'comptabilite:document_vente' d.session.pk %}?retour={{ request.get_full_path|urlencode }}'">
+          {% if peut_comptabiliser %}<td onclick="event.stopPropagation()">{% if d.statut == 'a_comptabiliser' %}<input type="checkbox" name="sessions" value="{{ d.session.pk }}" data-journee="{{ d.session.journee_id }}" class="dv-case">{% endif %}</td>{% endif %}
           <td><span class="dv-type" title="Facture">{{ d.type }}</span></td>
-          <td>{% if d.statut == 'comptabilise' %}<span class="cpt-badge validee">{{ d.statut_libelle }}</span>{% else %}<span class="cpt-badge cloturee">{{ d.statut_libelle }}</span>{% endif %}</td>
+          <td>{% if d.statut == 'comptabilise' %}<span class="cpt-badge validee">{{ d.statut_libelle }}</span>{% elif d.statut == 'a_comptabiliser' %}<span class="cpt-badge cloturee">{{ d.statut_libelle }}</span>{% else %}<span class="cpt-badge ouverte">{{ d.statut_libelle }}</span>{% endif %}</td>
           <td class="dv-num">{{ d.piece }}</td>
           <td>{{ d.date|date:'d/m/Y' }}</td>
           <td class="dv-num">{{ d.numero_client|default:'—' }}</td>
@@ -54,11 +65,30 @@
           <td class="num">{{ d.total|floatformat:0|intcomma }}</td>
         </tr>
         {% empty %}
-        <tr><td colspan="9" class="cpt-vide">Aucune session validée sur la période.</td></tr>
+        <tr><td colspan="{% if peut_comptabiliser %}10{% else %}9{% endif %}" class="cpt-vide">Aucune session clôturée sur la période.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  </form>
   <div class="cpt-note">{{ documents|length }} document{{ documents|length|pluralize }}. Montants en FCFA.</div>
 </div>
+{% if peut_comptabiliser %}
+<script>
+(function () {
+  var cases = Array.prototype.slice.call(document.querySelectorAll('.dv-case'));
+  var bouton = document.getElementById('dv-btn');
+  var tout = document.getElementById('dv-tout');
+  function maj() { bouton.disabled = !cases.some(function (c) { return c.checked; }); }
+  cases.forEach(function (c) {
+    c.addEventListener('change', function () {
+      // Toute la journée de la caisse part ensemble.
+      cases.forEach(function (autre) { if (autre.dataset.journee === c.dataset.journee) autre.checked = c.checked; });
+      maj();
+    });
+  });
+  if (tout) tout.addEventListener('change', function () { cases.forEach(function (c) { c.checked = tout.checked; }); maj(); });
+})();
+</script>
+{% endif %}
 {% endblock %}
