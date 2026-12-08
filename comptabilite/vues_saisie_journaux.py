@@ -12,7 +12,7 @@ from django.utils import timezone
 from . import ecritures as moteur
 from . import saisie_journaux as regles
 from .models import Compte, Convention, Exercice, Journal, Tiers
-from .vues_compta import _date, _exiger, lignes_ecriture, lignes_postees, lignes_vides
+from .vues_compta import _date, _exiger, lignes_ecriture, lignes_postees
 
 
 @login_required(login_url='login')
@@ -55,6 +55,9 @@ def journal_mois(request, pk, annee, mois):
         _exiger(request.user, 'comptabilite.add_ecriture')
         post = request.POST
         lignes_saisies = lignes_postees(request.POST)
+        # Comme Sage, une ligne peut porter son propre libellé (vide = celui de l'écriture).
+        for n, ligne in enumerate(lignes_saisies):
+            ligne['libelle'] = request.POST.get(f'libelle_{n}', '').strip()
         try:
             # Comme Sage : on tape le jour, le mois est celui du journal.
             numero_jour = request.POST.get('jour', '').strip()
@@ -83,13 +86,25 @@ def journal_mois(request, pk, annee, mois):
     contenu = regles.journal_du_mois(journal, debut)
     saisie_ouverte = (contenu['cloture'] is None and exercice is not None and exercice.statut == 'ouvert'
                       and journal.actif and request.user.has_perm('comptabilite.add_ecriture'))
-    lignes_saisies += lignes_vides(max(0, 2 - len(lignes_saisies)))
     precedent, suivant = regles.mois_voisin(debut, -1), regles.mois_voisin(debut, 1)
+    comptes = Compte.objects.imputables()
+    plan_tiers = Tiers.objects.filter(actif=True).select_related('compte_collectif')
+    # Lignes déjà tapées d'une écriture refusée : la saisie les reprend telles quelles.
+    encours = [{'jour': post.get('jour', ''), 'facture': post.get('numero_facture', ''),
+                'piece': post.get('piece', ''), 'libelle': l['libelle'] or post.get('libelle', ''),
+                'compte': l['compte'].split(' ')[0], 'tiers': l['tiers'], 'convention': l['convention'],
+                'debit': l['debit'], 'credit': l['credit']}
+               for l in lignes_saisies if l['compte'] or l['debit'] or l['credit']]
     return render(request, 'comptabilite/journal_mois.html', {
         'journal': journal, 'mois': debut, 'fin': fin, 'exercice': exercice, **contenu,
         'precedent': precedent, 'suivant': suivant,
-        'saisie_ouverte': saisie_ouverte, 'peut_passer': peut_passer, 'post': post,
-        'date_defaut': min(max(aujourdhui, debut), fin),
-        'lignes': lignes_saisies, 'comptes': Compte.objects.imputables(),
-        'plan_tiers': Tiers.objects.filter(actif=True), 'conventions': Convention.objects.filter(statut='active'),
+        'saisie_ouverte': saisie_ouverte, 'peut_passer': peut_passer,
+        'jour_defaut': min(max(aujourdhui, debut), fin).day,
+        'comptes': comptes, 'plan_tiers': plan_tiers,
+        'conventions': Convention.objects.filter(statut='active'),
+        # Pour la saisie au clavier : intitulé d'un numéro de compte, compte collectif d'un tiers.
+        'comptes_js': {c.numero: c.intitule for c in comptes} if saisie_ouverte else {},
+        'tiers_js': ({t.numero: [t.intitule, t.compte_collectif.numero if t.compte_collectif else '']
+                      for t in plan_tiers} if saisie_ouverte else {}),
+        'encours': encours,
     })

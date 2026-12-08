@@ -6,7 +6,8 @@
 {{ block.super }}
 {% include 'comptabilite/includes/styles.html' %}
 <style>
-/* Présentation de Sage 100 : en-tête des soldes, puis une ligne par ligne d'écriture. */
+/* Présentation de Sage 100 : en-tête des soldes, la ligne de saisie au-dessus
+   des titres de colonnes, puis une ligne par ligne d'écriture. */
 .jm-entete { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(320px, 2fr); gap: 14px; margin-bottom: 12px; }
 @media (max-width: 800px) { .jm-entete { grid-template-columns: 1fr; } }
 .jm-soldes { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -14,23 +15,42 @@
 .jm-soldes td { text-align: right; padding: 3px 10px; border: 1px solid var(--border); font-variant-numeric: tabular-nums; font-weight: 700; }
 .jm-compte { font-size: 13px; }
 .jm-compte .l { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
-.jm-compte .v { font-weight: 700; min-height: 1.4em; }
+.jm-compte .v { font-weight: 700; min-height: 1.6em; padding: 3px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+.jm-compte .v.cliquable { cursor: pointer; }
+.jm-compte .v.cliquable:hover { border-color: var(--teal-500); }
+.jm-compte .v.inconnu { color: #b42318; }
 .jm-grille { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.jm-grille th { position: sticky; top: 0; background: var(--surface); z-index: 1; font-size: 11px; font-weight: 700; color: var(--text-muted); text-align: left; padding: 5px 6px; border-bottom: 2px solid var(--border); white-space: nowrap; }
+.jm-grille thead { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+.jm-grille th { background: var(--surface); font-size: 11px; font-weight: 700; color: var(--text-muted); text-align: left; padding: 5px 6px; border-bottom: 2px solid var(--border); white-space: nowrap; }
 .jm-grille td { padding: 3px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 .jm-grille td.lib { white-space: normal; min-width: 260px; }
 .jm-grille td.num, .jm-grille th.num { text-align: right; }
 .jm-grille td.cpte { font-family: var(--font-mono, monospace); }
 .jm-grille tbody.alt td { background: rgba(127,127,127,.05); }
-.jm-grille tbody { cursor: pointer; }
+.jm-grille tbody.ecr { cursor: pointer; }
 .jm-grille tbody.brouillon td { color: #a8710a; }
 .jm-grille tr.choisie td { background: rgba(var(--teal-500-rgb), .16) !important; }
 .jm-grille tbody:target td { background: rgba(var(--teal-500-rgb), .08); }
 .jm-grille tfoot td { font-weight: 800; border-top: 2px solid var(--border); border-bottom: none; padding: 6px; }
+/* Ligne de saisie (au-dessus des titres, comme Sage). */
+.jm-grille tr.jm-entree th { padding: 4px 2px; border-bottom: 1px solid var(--border); }
+.jm-entree input, .jm-entree select { width: 100%; min-width: 0; padding: 3px 5px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 400; }
+.jm-entree input:focus, .jm-entree select:focus { outline: none; border-color: var(--teal-500); box-shadow: 0 0 0 2px rgba(var(--teal-500-rgb), .2); }
+.jm-entree input[readonly] { background: rgba(127,127,127,.08); }
+.jm-entree input.num { text-align: right; }
+.jm-entree input.cpte { font-family: var(--font-mono, monospace); }
+.jm-entree .jm-jour { width: 44px; }
+.jm-entree .jm-cpte { width: 92px; }
+.jm-entree .jm-mt { width: 96px; }
+/* Lignes tapées, pas encore enregistrées. */
+#jm-encours td { background: rgba(var(--teal-500-rgb), .07); font-style: italic; }
+#jm-encours .jm-retirer { border: none; background: none; color: #b42318; cursor: pointer; padding: 0; }
+.jm-barre { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.jm-barre .jm-etat { font-weight: 700; }
+.jm-barre .jm-erreur { color: #b42318; font-weight: 600; }
 .jm-origine { color: var(--teal-600); margin-left: 4px; }
 .jm-defile { max-height: 62vh; overflow: auto; }
-.jm-saisie .cpt-field { margin-bottom: 8px; }
-@media print { .cpt-actions, .o-nav, .jm-saisie { display: none !important; } .jm-defile { max-height: none; overflow: visible; } }
+@media print { .cpt-actions, .o-nav, .jm-entree, .jm-barre, #jm-encours { display: none !important; } .jm-defile { max-height: none; overflow: visible; } }
 </style>
 {% endblock %}
 
@@ -53,8 +73,9 @@
   <div class="cpt-card jm-entete">
     <div class="jm-compte">
       <div class="l">Compte</div>
-      <div class="v" id="jm-compte">—</div>
-      <div class="cpt-note">Cliquez une ligne pour voir son compte et son solde ; double-cliquez pour ouvrir l'écriture.</div>
+      <div class="v{% if saisie_ouverte %} cliquable{% endif %}" id="jm-compte"
+        {% if saisie_ouverte %}role="button" tabindex="0" title="Cliquer pour reporter cet intitulé dans le libellé écriture"{% endif %}>—</div>
+      <div class="cpt-note">{% if saisie_ouverte %}Tapez un n° de compte : son intitulé s'affiche ici ; cliquez-le pour le reporter dans le libellé. {% endif %}Cliquez une ligne pour voir son compte et son solde ; double-cliquez pour ouvrir l'écriture.</div>
       {% if brouillons %}<div class="cpt-note ecart-pos" style="margin-top:6px;">{{ brouillons }} écriture{{ brouillons|pluralize }} en brouillon (en orange), sans numéro de pièce.</div>{% endif %}
     </div>
     <table class="jm-soldes">
@@ -69,34 +90,45 @@
   {% endif %}
   {% if cloture %}<div class="cpt-alerte">Mois clôturé le {{ cloture.cloturee_le|date:"d/m/Y" }}{% if cloture.cloturee_par %} par {{ cloture.cloturee_par.get_full_name|default:cloture.cloturee_par.username }}{% endif %} : il se consulte, on n'y saisit plus.</div>{% endif %}
 
-  {% if saisie_ouverte %}
-  <form method="post" class="cpt-card jm-saisie" id="saisie">
-    {% csrf_token %}
-    <div class="cpt-grid2" style="grid-template-columns:90px 160px 160px 1fr;">
-      <div class="cpt-field"><label>Jour</label><input type="number" name="jour" class="cpt-input" min="1" max="{{ fin.day }}" required
-        value="{% if post.jour %}{{ post.jour }}{% else %}{{ date_defaut.day }}{% endif %}"></div>
-      <div class="cpt-field"><label>N° facture</label><input type="text" name="numero_facture" class="cpt-input" value="{{ post.numero_facture }}"></div>
-      <div class="cpt-field"><label>Référence</label><input type="text" name="piece" class="cpt-input" value="{{ post.piece }}" placeholder="Ex. BC 11657"></div>
-      <div class="cpt-field"><label>Libellé écriture</label><input type="text" name="libelle" class="cpt-input" value="{{ post.libelle }}" required></div>
-    </div>
-    {% include 'comptabilite/includes/lignes_saisie.html' %}
-    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-      {% if peut_passer %}<button name="action" value="valider" class="cpt-btn primaire" data-equilibre>Enregistrer et valider</button>{% endif %}
-      <button name="action" value="brouillon" class="cpt-btn {% if not peut_passer %}primaire{% endif %}" data-equilibre>Enregistrer en brouillon</button>
-      {% if compte %}<span class="cpt-note">Journal de trésorerie : une ligne porte normalement le compte {{ compte.numero }} {{ compte.intitule }}.</span>{% endif %}
-    </div>
-  </form>
-  {% endif %}
-
   <div class="cpt-card">
-    {% if ecritures %}
-    <div class="jm-defile">
+    {% if saisie_ouverte %}
+    <datalist id="liste-comptes">{% for c in comptes %}<option value="{{ c.numero }}">{{ c.intitule }}</option>{% endfor %}</datalist>
+    <datalist id="liste-tiers">{% for t in plan_tiers %}<option value="{{ t.numero }}">{{ t.intitule }}</option>{% endfor %}</datalist>
+    <form method="post" id="saisie" class="jm-barre" data-fin-jour="{{ fin.day }}" data-compte-journal="{% if compte %}{{ compte.numero }}{% endif %}">
+      {% csrf_token %}
+      <span id="jm-cachees"></span>
+      {% if peut_passer %}<button name="action" value="valider" class="cpt-btn primaire" data-equilibre disabled>Enregistrer et valider</button>{% endif %}
+      <button name="action" value="brouillon" class="cpt-btn {% if not peut_passer %}primaire{% endif %}" data-equilibre disabled>Enregistrer en brouillon</button>
+      <button type="button" class="cpt-btn" id="jm-annuler" hidden>Annuler la saisie</button>
+      <span class="jm-etat cpt-note" id="jm-etat"></span>
+      <span class="jm-erreur" id="jm-erreur"></span>
+      <span class="cpt-note" style="margin-left:auto;">Entrée : valide la ligne, la suivante est préremplie pour équilibrer ; l'écriture s'enregistre dès qu'elle est équilibrée · Tab : champ suivant</span>
+    </form>
+    {% endif %}
+    {% if ecritures or saisie_ouverte %}
+    <div class="jm-defile" id="jm-defile">
     <table class="jm-grille">
-      <thead><tr><th>Jour</th><th>N° pièce</th><th>N° facture</th><th>Référence</th><th>N° compte général</th><th>N° compte tiers</th><th>Libellé écriture</th><th>Let.</th><th class="num">Débit</th><th class="num">Crédit</th></tr></thead>
+      <thead>
+        {% if saisie_ouverte %}
+        <tr class="jm-entree" id="jm-entree">
+          <th><input data-champ="jour" class="num jm-jour" inputmode="numeric" maxlength="2" value="{{ jour_defaut }}" title="Jour (1 à {{ fin.day }})"></th>
+          <th><input value="" readonly tabindex="-1" title="N° de pièce attribué à la validation" style="width:56px;"></th>
+          <th><input data-champ="facture" title="N° facture" style="width:90px;"></th>
+          <th><input data-champ="piece" title="Référence (ex. BC 11657)" style="width:90px;"></th>
+          <th><input data-champ="compte" class="cpte jm-cpte" list="liste-comptes" autocomplete="off" title="N° compte général"></th>
+          <th><input data-champ="tiers" class="cpte jm-cpte" list="liste-tiers" autocomplete="off" title="N° compte tiers"></th>
+          <th><input data-champ="libelle" title="Libellé écriture"></th>
+          <th>{% if conventions %}<select data-champ="convention" title="Convention de financement" style="width:70px;"><option value="">—</option>{% for c in conventions %}<option value="{{ c.pk }}">{{ c.code }}</option>{% endfor %}</select>{% endif %}</th>
+          <th><input data-champ="debit" class="num jm-mt" inputmode="decimal" title="Débit"></th>
+          <th><input data-champ="credit" class="num jm-mt" inputmode="decimal" title="Crédit"></th>
+        </tr>
+        {% endif %}
+        <tr><th>Jour</th><th>N° pièce</th><th>N° facture</th><th>Référence</th><th>N° compte général</th><th>N° compte tiers</th><th>Libellé écriture</th><th>Let.</th><th class="num">Débit</th><th class="num">Crédit</th></tr>
+      </thead>
       {% for e in ecritures %}
-      <tbody id="e{{ e.pk }}" class="{% cycle '' 'alt' %}{% if e.statut == 'brouillon' %} brouillon{% endif %}" data-url="{% url 'comptabilite:ecriture' e.pk %}">
+      <tbody id="e{{ e.pk }}" class="ecr {% cycle '' 'alt' %}{% if e.statut == 'brouillon' %} brouillon{% endif %}" data-url="{% url 'comptabilite:ecriture' e.pk %}">
         {% for l in e.lignes.all %}
-        <tr data-compte="{{ l.compte.numero }} {{ l.compte.intitule }}" data-solde="{{ l.solde_compte|floatformat:0|intcomma }}">
+        <tr data-numero="{{ l.compte.numero }}" data-intitule="{{ l.compte.intitule }}" data-solde="{{ l.solde_compte|floatformat:0|intcomma }}">
           <td>{{ e.date|date:"d" }}</td>
           <td>{% if e.numero %}{{ e.numero }}{% else %}<i class="bi bi-hourglass-split" title="Brouillon : numéro attribué à la validation"></i>{% endif %}</td>
           <td>{{ e.numero_facture }}</td>
@@ -110,34 +142,233 @@
         </tr>
         {% endfor %}
       </tbody>
+      {% empty %}
+      <tbody><tr><td colspan="10" class="cpt-vide">Aucune écriture dans ce journal en {{ mois|date:"F Y" }}.</td></tr></tbody>
       {% endfor %}
+      {% if saisie_ouverte %}<tbody id="jm-encours"></tbody>{% endif %}
       <tfoot><tr><td colspan="8">Totaux journal{% if debit != debit_valide %} <span class="cpt-note">(dont validées : {{ debit_valide|floatformat:0|intcomma }} / {{ credit_valide|floatformat:0|intcomma }})</span>{% endif %}</td>
         <td class="num">{{ debit|floatformat:0|intcomma }}</td><td class="num">{{ credit|floatformat:0|intcomma }}</td></tr></tfoot>
     </table>
     </div>
-    <p class="cpt-note" style="margin-top:8px;"><i class="bi bi-diagram-2"></i> pièce d'origine (remise : caisse source → destination via le compte de virements internes ; bon de sortie ; journée de caisse) · <i class="bi bi-arrow-left-right"></i> écriture de l'autre côté d'une remise · <i class="bi bi-hourglass-split"></i> brouillon.</p>
+    <p class="cpt-note" style="margin-top:8px;"><i class="bi bi-diagram-2"></i> pièce d'origine (remise : caisse source → destination via le compte de virements internes ; bon de sortie ; journée de caisse) · <i class="bi bi-arrow-left-right"></i> écriture de l'autre côté d'une remise · <i class="bi bi-hourglass-split"></i> brouillon{% if saisie_ouverte %} · lignes en italique : saisie en cours, pas encore enregistrée{% endif %}.</p>
     {% else %}
     <div class="cpt-vide">Aucune écriture dans ce journal en {{ mois|date:"F Y" }}.</div>
     {% endif %}
   </div>
 </div>
+{% if saisie_ouverte %}
+{{ comptes_js|json_script:"jm-comptes" }}
+{{ tiers_js|json_script:"jm-tiers" }}
+{{ encours|json_script:"jm-encours-init" }}
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
 {{ block.super }}
 <script>
 (function () {
+  var boite = document.getElementById('jm-compte'), solde = document.getElementById('jm-solde-compte');
+  var defile = document.getElementById('jm-defile');
+
+  // Le champ « Compte » : numéro et intitulé du compte courant.
+  function afficherCompte(numero, intitule, montantSolde) {
+    boite.dataset.intitule = intitule || '';
+    boite.classList.toggle('inconnu', !!numero && !intitule);
+    boite.textContent = numero ? numero + ' ' + (intitule || '— compte inconnu') : '—';
+    solde.textContent = montantSolde || '';
+  }
+
   // Comme Sage : la ligne choisie affiche son compte et le solde de ce compte.
-  var compte = document.getElementById('jm-compte'), solde = document.getElementById('jm-solde-compte');
-  document.querySelectorAll('.jm-grille tbody tr').forEach(function (tr) {
+  document.querySelectorAll('.jm-grille tbody.ecr tr').forEach(function (tr) {
     tr.addEventListener('click', function () {
       document.querySelectorAll('.jm-grille tr.choisie').forEach(function (t) { t.classList.remove('choisie'); });
       tr.classList.add('choisie');
-      compte.textContent = tr.dataset.compte;
-      solde.textContent = tr.dataset.solde;
+      afficherCompte(tr.dataset.numero, tr.dataset.intitule, tr.dataset.solde);
     });
     tr.addEventListener('dblclick', function () { location.href = tr.parentNode.dataset.url; });
   });
+  // On arrive sur les dernières lignes du mois, sauf si l'adresse vise une écriture.
+  if (defile && !location.hash) defile.scrollTop = defile.scrollHeight;
+
+  var form = document.getElementById('saisie');
+  if (!form) return;
+
+  var COMPTES = JSON.parse(document.getElementById('jm-comptes').textContent);
+  var TIERS = JSON.parse(document.getElementById('jm-tiers').textContent);
+  var compteJournal = form.dataset.compteJournal, finJour = parseInt(form.dataset.finJour, 10);
+  var f = {};
+  document.querySelectorAll('#jm-entree [data-champ]').forEach(function (i) { f[i.dataset.champ] = i; });
+  var corps = document.getElementById('jm-encours'), cachees = document.getElementById('jm-cachees');
+  var etat = document.getElementById('jm-etat'), erreur = document.getElementById('jm-erreur');
+  var boutons = form.querySelectorAll('[data-equilibre]'), annuler = document.getElementById('jm-annuler');
+  var fmt = new Intl.NumberFormat('fr-FR');
+  var lignes = [];
+
+  function nombre(v) { return Math.round((parseFloat(String(v || '0').replace(/[\s  ]/g, '').replace(',', '.')) || 0) * 100) / 100; }
+  function numeroDe(v) { return String(v || '').trim().split(' ')[0].toUpperCase(); }
+  function totaux() {
+    var d = 0, c = 0;
+    lignes.forEach(function (l) { d += l.debit; c += l.credit; });
+    return { d: Math.round(d * 100) / 100, c: Math.round(c * 100) / 100 };
+  }
+  function equilibree() { var t = totaux(); return lignes.length >= 2 && t.d === t.c && t.d > 0; }
+
+  // 2. Le champ « Compte » suit le n° de compte général ou tiers tapé.
+  function majCompte(champ) {
+    var n = numeroDe(champ.value);
+    if (champ === f.tiers) {
+      if (n) return afficherCompte(n, TIERS[n] ? TIERS[n][0] : '');
+      champ = f.compte; n = numeroDe(champ.value);
+    }
+    afficherCompte(n, COMPTES[n] || '');
+  }
+  ['compte', 'tiers'].forEach(function (k) {
+    f[k].addEventListener('input', function () { majCompte(f[k]); });
+    f[k].addEventListener('focus', function () { majCompte(f[k]); });
+  });
+  // 3. Un clic sur « Compte » reporte son intitulé dans le libellé écriture.
+  function reporter() {
+    if (!boite.dataset.intitule) return;
+    f.libelle.value = boite.dataset.intitule;
+    f.libelle.focus();
+  }
+  boite.addEventListener('click', reporter);
+  boite.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); reporter(); } });
+
+  function cellule(tr, texte, classe) {
+    var td = document.createElement('td');
+    if (classe) td.className = classe;
+    td.textContent = texte;
+    tr.appendChild(td);
+    return td;
+  }
+
+  function rendre() {
+    // Champs envoyés : l'en-tête de l'écriture vient de sa première ligne.
+    cachees.innerHTML = '';
+    function cache(nom, val) {
+      var i = document.createElement('input');
+      i.type = 'hidden'; i.name = nom; i.value = val;
+      cachees.appendChild(i);
+    }
+    if (lignes.length) {
+      var p = lignes[0];
+      cache('jour', p.jour); cache('numero_facture', p.facture); cache('piece', p.piece); cache('libelle', p.libelle);
+    }
+    corps.innerHTML = '';
+    lignes.forEach(function (l, n) {
+      cache('compte_' + n, l.compte); cache('tiers_' + n, l.tiers); cache('convention_' + n, l.convention || '');
+      cache('debit_' + n, l.debit ? String(l.debit) : ''); cache('credit_' + n, l.credit ? String(l.credit) : '');
+      cache('libelle_' + n, l.libelle === lignes[0].libelle ? '' : l.libelle);
+
+      var tr = document.createElement('tr');
+      cellule(tr, ('0' + l.jour).slice(-2));
+      var td = cellule(tr, '');
+      var x = document.createElement('button');
+      x.type = 'button'; x.className = 'jm-retirer'; x.title = 'Retirer cette ligne';
+      x.innerHTML = '<i class="bi bi-x-circle"></i>';
+      x.addEventListener('click', function () { lignes.splice(n, 1); rendre(); preparer(); });
+      td.appendChild(x);
+      cellule(tr, l.facture); cellule(tr, l.piece);
+      cellule(tr, l.compte, 'cpte'); cellule(tr, numeroDe(l.tiers), 'cpte');
+      cellule(tr, l.libelle, 'lib'); cellule(tr, '');
+      cellule(tr, l.debit ? fmt.format(l.debit) : '', 'num');
+      cellule(tr, l.credit ? fmt.format(l.credit) : '', 'num');
+      corps.appendChild(tr);
+    });
+
+    var t = totaux(), ok = equilibree();
+    etat.textContent = !lignes.length ? '' : (t.d === t.c ? (ok ? 'Écriture équilibrée : enregistrez-la.' : '')
+                                                        : 'Écart : ' + fmt.format(Math.abs(t.d - t.c)));
+    etat.className = 'jm-etat cpt-note ' + (ok ? 'ecart-nul' : (lignes.length ? 'ecart-neg' : ''));
+    boutons.forEach(function (b) { b.disabled = !ok; });
+    annuler.hidden = !lignes.length;
+    // Jour, facture et référence sont ceux de l'écriture : fixés par sa première ligne.
+    [f.jour, f.facture, f.piece].forEach(function (i) {
+      i.readOnly = lignes.length > 0;
+      i.title = lignes.length ? "Fixé par la première ligne de l'écriture" : '';
+    });
+    if (lignes.length && defile) defile.scrollTop = defile.scrollHeight;
+  }
+
+  // 1. Après chaque ligne, la suivante est préremplie pour équilibrer l'écriture.
+  function preparer() {
+    erreur.textContent = '';
+    f.compte.value = ''; f.tiers.value = ''; f.debit.value = ''; f.credit.value = '';
+    if (f.convention) f.convention.value = '';
+    if (!lignes.length) {
+      f.facture.value = ''; f.piece.value = ''; f.libelle.value = '';
+      afficherCompte('', '');
+      f.jour.focus(); f.jour.select();
+      return;
+    }
+    var p = lignes[0], t = totaux(), ecart = Math.round((t.d - t.c) * 100) / 100;
+    f.jour.value = p.jour; f.facture.value = p.facture; f.piece.value = p.piece;
+    f.libelle.value = lignes[lignes.length - 1].libelle;
+    if (ecart === 0) {
+      afficherCompte('', '');
+      if (equilibree()) boutons[0].focus();
+      return;
+    }
+    if (compteJournal && !lignes.some(function (l) { return l.compte === compteJournal; })) f.compte.value = compteJournal;
+    (ecart > 0 ? f.credit : f.debit).value = String(Math.abs(ecart)).replace('.', ',');
+    majCompte(f.compte);
+    f.compte.focus(); f.compte.select();
+  }
+
+  function refuser(message, champ) { erreur.textContent = message; champ.focus(); if (champ.select) champ.select(); }
+
+  function ajouter() {
+    var jour = parseInt(f.jour.value, 10);
+    if (!(jour >= 1 && jour <= finJour)) return refuser('Le jour va de 1 à ' + finJour + '.', f.jour);
+    var tiers = f.tiers.value.trim(), nTiers = numeroDe(tiers);
+    var compte = numeroDe(f.compte.value);
+    // Un tiers connu sans compte général : son compte collectif.
+    if (!compte && TIERS[nTiers] && TIERS[nTiers][1]) compte = f.compte.value = TIERS[nTiers][1];
+    if (!compte) return refuser('Indiquez le n° de compte général.', f.compte);
+    if (!COMPTES[compte]) return refuser('Compte inconnu : ' + compte + '.', f.compte);
+    var libelle = f.libelle.value.trim();
+    if (!libelle) return refuser("Indiquez le libellé écriture (cliquez « Compte » pour reprendre l'intitulé).", f.libelle);
+    var d = nombre(f.debit.value), c = nombre(f.credit.value);
+    if (d < 0 || c < 0) return refuser('Les montants sont positifs : choisissez la colonne débit ou crédit.', f.debit);
+    if (!d && !c) return refuser('Indiquez un montant au débit ou au crédit.', f.debit);
+    if (d && c) return refuser('Une ligne est au débit ou au crédit, pas les deux.', f.debit);
+    lignes.push({ jour: jour, facture: f.facture.value.trim(), piece: f.piece.value.trim(), compte: compte,
+                  tiers: tiers, libelle: libelle, convention: f.convention ? f.convention.value : '', debit: d, credit: c });
+    rendre();
+    // L'Entrée qui équilibre l'écriture l'enregistre aussitôt (validée si on en a le droit,
+    // sinon en brouillon). Pas au rechargement d'une écriture refusée : on ne la renverrait pas en boucle.
+    if (equilibree()) {
+      etat.textContent = 'Enregistrement…';
+      f.jour.closest('tr').querySelectorAll('input, select').forEach(function (i) { i.disabled = true; });
+      form.requestSubmit(boutons[0]);
+      return;
+    }
+    preparer();
+  }
+
+  // Entrée valide la ligne ; sur une ligne vide d'une écriture équilibrée, l'enregistre.
+  document.getElementById('jm-entree').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    var vide = !f.compte.value.trim() && !f.tiers.value.trim() && !f.debit.value.trim() && !f.credit.value.trim();
+    if (vide && equilibree()) boutons[0].click();
+    else ajouter();
+  });
+  // Un montant tapé dans une colonne vide l'autre.
+  f.debit.addEventListener('input', function () { if (f.debit.value.trim()) f.credit.value = ''; });
+  f.credit.addEventListener('input', function () { if (f.credit.value.trim()) f.debit.value = ''; });
+  annuler.addEventListener('click', function () { lignes = []; rendre(); preparer(); });
+  form.addEventListener('submit', function (e) { if (!equilibree()) e.preventDefault(); });
+
+  // Écriture refusée par le serveur : on reprend les lignes tapées.
+  JSON.parse(document.getElementById('jm-encours-init').textContent).forEach(function (l) {
+    lignes.push({ jour: parseInt(l.jour, 10) || parseInt(f.jour.value, 10), facture: l.facture, piece: l.piece,
+                  compte: l.compte, tiers: l.tiers, libelle: l.libelle, convention: l.convention,
+                  debit: nombre(l.debit), credit: nombre(l.credit) });
+  });
+  rendre();
+  if (lignes.length) preparer(); else f.jour.focus({ preventScroll: true });
 })();
 </script>
 {% endblock %}

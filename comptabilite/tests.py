@@ -2571,8 +2571,16 @@ class TestSaisieDesJournaux(TestCase):
     def test_grille_a_plat_et_solde_par_compte(self):
         page = self.client_admin.get(self._url()).content.decode()
         self.assertIn('N° compte général', page)
-        self.assertIn('data-compte="57100005 ', page)
+        self.assertIn('data-numero="57100005"', page)
         self.assertIn('data-solde="30', page)          # solde de la petite caisse : 30 000
+        self.assertIn('id="jm-entree"', page)          # ligne de saisie au-dessus des titres
+        self.assertIn('"57100005":', page)             # intitulés pour le champ « Compte »
+
+    def test_libelle_propre_a_une_ligne(self):
+        self.client_admin.post(self._url(), {**self._saisie(), 'libelle': 'Achat de timbres',
+                                             'libelle_1': 'Sortie petite caisse', 'action': 'valider'})
+        ecriture = Ecriture.objects.get(libelle='Achat de timbres')
+        self.assertEqual(sorted(ecriture.lignes.values_list('libelle', flat=True)), ['Achat de timbres', 'Sortie petite caisse'])
 
     def test_saisie_refusee(self):
         # Débit ≠ crédit.
