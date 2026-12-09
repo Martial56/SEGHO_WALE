@@ -35,18 +35,17 @@
 
   <form method="get" class="cpt-card sj-filtres">
     <div class="cpt-field"><label>Exercice</label>
-      <select name="exercice" class="cpt-input">
+      <select name="exercice" class="cpt-input" onchange="this.form.submit()">
         {% for e in exercices %}<option value="{{ e.pk }}" {% if exercice and e.pk == exercice.pk %}selected{% endif %}>{{ e.libelle }}{% if e.statut == 'cloture' %} (clos){% endif %}</option>{% endfor %}
       </select></div>
     <div class="cpt-field"><label>Journal</label>
-      <select name="journal" class="cpt-input"><option value="">Tous</option>
+      <select name="journal" class="cpt-input" onchange="this.form.submit()"><option value="">Tous</option>
         {% for j in journaux %}<option value="{{ j.code }}" {% if j.code == code %}selected{% endif %}>{{ j.code }} — {{ j.libelle }}</option>{% endfor %}
       </select></div>
     <div class="cpt-field"><label>État</label>
       <select name="etat" class="cpt-input" onchange="this.form.submit()"><option value="">Tous</option>
         {% for cle, libelle in filtres %}<option value="{{ cle }}" {% if cle == filtre %}selected{% endif %}>{{ libelle }}</option>{% endfor %}
       </select></div>
-    <button class="cpt-btn">Afficher</button>
   </form>
 
   <div class="cpt-card">

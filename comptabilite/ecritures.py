@@ -488,11 +488,21 @@ def lignes_de_journee(journee):
     for cle in sorted(soldes, key=lambda k: (soldes[k] < 0, comptes[k].numero, k[2])):
         solde, t = soldes[cle], tiers[cle]
         nom = NomTiers(t.intitule, t) if t else cle[2]
+        libelle = libelle_prestation(comptes[cle])
         if solde > 0:
-            lignes.append((comptes[cle], None, solde, ZERO, nom))
+            lignes.append((comptes[cle], libelle, solde, ZERO, nom))
         elif solde < 0:
-            lignes.append((comptes[cle], None, ZERO, -solde, nom))
+            lignes.append((comptes[cle], libelle, ZERO, -solde, nom))
     return lignes
+
+
+def libelle_prestation(compte_):
+    """Libellé d'une ligne de vente (705…) d'une journée de caisse : le nom
+    de la prestation (« Examens de laboratoire ») plutôt que celui de
+    l'écriture (« Ventes du … — CLIENT CAISSE … »)."""
+    if compte_.numero.startswith('705') and compte_.intitule:
+        return compte_.intitule.strip().capitalize()
+    return None
 
 
 def ecriture_journee(journee):
