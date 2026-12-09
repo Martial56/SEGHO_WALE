@@ -14,8 +14,9 @@ Dans l'ordre :
    de l'exercice suivant, le résultat sur 131 (excédent) ou 139 (déficit).
    L'exercice est alors figé : plus aucune écriture n'y entre.
 
-Les comptes sont tenus par centre : l'inventaire se saisit pour chacun, et
-chaque centre reçoit ses propres à-nouveaux.
+Chaque écriture garde le centre de sa pièce : l'inventaire se saisit pour
+chaque centre (son stock), et chaque centre reçoit ses propres à-nouveaux.
+Les écrans et les états, eux, réunissent les centres (comptabilite/acces.py).
 """
 from datetime import timedelta
 from decimal import Decimal

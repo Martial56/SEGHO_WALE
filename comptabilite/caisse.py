@@ -124,9 +124,11 @@ def ouvrir_session(user, caisse, fonds_initial):
     aujourdhui = timezone.localdate()
     try:
         with transaction.atomic():
+            # La journée est rangée dans le centre de la caisse, pas dans le
+            # centre actif de qui l'ouvre (admin, superviseur des deux centres).
             journee, _ = JourneeCaisse.all_objects.get_or_create(
                 caisse=caisse, date_journee=aujourdhui,
-                defaults={'ouverte_par': user})
+                defaults={'ouverte_par': user, 'centre': caisse.centre})
             if not journee.est_ouverte:
                 raise ErreurCaisse(
                     f"La journée du {aujourdhui:%d/%m/%Y} de {caisse} est déjà clôturée. "

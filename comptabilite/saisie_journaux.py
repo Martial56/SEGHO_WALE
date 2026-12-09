@@ -9,7 +9,7 @@ Saisie des journaux, comme l'écran du même nom dans Sage 100.
   solde de son compte au début, après chaque écriture et à la fin. Chaque
   écriture générée dit d'où elle vient : une remise montre sa caisse source,
   sa destination, le compte de virements internes et l'écriture de l'autre
-  côté ; un bon de sortie, une journée de caisse renvoient à leur fiche.
+  côté ; une journée de caisse renvoie à sa fiche.
 
 La saisie elle-même passe par `ecritures.creer_ecriture`, qui refuse une
 écriture déséquilibrée ou un mois clôturé.
@@ -85,12 +85,88 @@ def periodes(exercice, code=None, mouvementes=False, filtre=None):
     return lignes
 
 
+# ─── Caisse jamais négative ────────────────────────────────────────────────────
+
+def _francs(m):
+    return f"{m:,.0f}".replace(',', ' ')
+
+
+def est_caisse(compte):
+    """Compte de caisse (57 du SYCEBNL) : on n'en sort pas plus qu'il ne contient."""
+    return compte.numero.startswith('57') or compte.nature == 'caisse'
+
+
+def disponible_caisse(compte, jour):
+    """Espèces de la caisse au soir du jour : solde de son compte (brouillons
+    compris) et, pour une caisse de guichet, les encaissements pas encore
+    comptabilisés."""
+    from facturation.models import Caisse
+    from .models import Correspondance
+    from .tresorerie import especes_en_attente, solde_comptable
+    total = solde_comptable(compte, jour, tous_centres=True)
+    codes = [cle.split(':', 1)[1] for cle in Correspondance.objects.filter(
+        cle__startswith='caisse:', compte=compte).values_list('cle', flat=True)]
+    for caisse in Caisse.objects.filter(code__in=codes):
+        total += especes_en_attente(caisse, jour)
+    return total
+
+
+def controler_caisses(lignes, jour):
+    """Refuse une écriture qui ferait passer une caisse en négatif, le jour de
+    l'écriture ou plus tard (les sorties déjà passées après ce jour comptent).
+    `lignes` : comme `creer_ecriture`."""
+    from . import ecritures as moteur
+    from .tresorerie import _lignes
+    nets = {}
+    for ligne in lignes:
+        compte, debit, credit = ligne[0], ligne[2] or ZERO, ligne[3] or ZERO
+        if est_caisse(compte):
+            nets[compte] = nets.get(compte, ZERO) + debit - credit
+    for compte, net in nets.items():
+        if net >= 0:
+            continue
+        dates = [jour] + sorted(set(_lignes(compte, debut=jour + timedelta(days=1), tous_centres=True).filter(credit__gt=0)
+                                    .values_list('ecriture__date', flat=True)))
+        for d in dates:
+            dispo = disponible_caisse(compte, d)
+            if dispo + net < 0:
+                quand = f"le {d:%d/%m/%Y}" + ("" if d == jour else ", compte tenu des sorties déjà passées")
+                raise moteur.ErreurCompta(
+                    f"Caisse insuffisante : {compte.numero} {compte.intitule} ne contient que "
+                    f"{_francs(max(dispo, ZERO))} F {quand} ; cette écriture la ferait passer à "
+                    f"{_francs(dispo + net)} F. Écriture refusée.")
+
+
+def disponibles_du_mois(compte, debut, fin):
+    """{jour: ce qu'on peut sortir de la caisse ce jour-là} sur le mois, pour
+    l'alerte à l'écran : le plus bas des soldes de ce jour à la fin du mois.
+    Le contrôle qui fait foi reste `controler_caisses`."""
+    from .tresorerie import _lignes, solde_comptable
+    solde = solde_comptable(compte, debut - timedelta(days=1), tous_centres=True)
+    # Encaissements de guichet pas encore comptabilisés, comptés en fin de mois.
+    attente = disponible_caisse(compte, fin) - solde_comptable(compte, fin, tous_centres=True)
+    nets = {}
+    for d, debit, credit in _lignes(compte, fin, debut, tous_centres=True).values_list('ecriture__date', 'debit', 'credit'):
+        nets[d] = nets.get(d, ZERO) + debit - credit
+    soldes, jour = {}, debut
+    while jour <= fin:
+        solde += nets.get(jour, ZERO)
+        soldes[jour.day] = solde
+        jour += timedelta(days=1)
+    plus_bas, resultat = None, {}
+    for j in sorted(soldes, reverse=True):
+        plus_bas = soldes[j] if plus_bas is None else min(plus_bas, soldes[j])
+        resultat[j] = float(plus_bas + attente)
+    return resultat
+
+
+
 # ─── Origine des écritures générées ────────────────────────────────────────────
 
 def _origines(ecritures):
     """{écriture.pk: {libelle, url, soeur}} pour les écritures générées dont la
     source a une fiche à ouvrir."""
-    from .models import BonSortie, JourneeCaisse, RemiseBanque, SortieCaisse
+    from .models import JourneeCaisse, RemiseBanque, SortieCaisse
     par_type = {}
     for e in ecritures:
         if e.origine and ':' in e.origine:
@@ -117,12 +193,6 @@ def _origines(ecritures):
                 infos[epk] = {'libelle': f"Remise {r.numero} : {r.caisse.nom} → {r.compte_tresorerie.libelle}, "
                                          f"via le compte {transit}",
                               'url': reverse('comptabilite:remises'), 'soeur': soeurs.get(f'{autre}:{rpk}')}
-
-    bons = BonSortie.all_objects.in_bulk(set(par_type.get('bon_sortie', {}).values()))
-    for epk, bpk in par_type.get('bon_sortie', {}).items():
-        if bpk in bons:
-            infos[epk] = {'libelle': f"Bon de sortie {bons[bpk].numero}",
-                          'url': reverse('comptabilite:bon_sortie', args=[bpk])}
 
     journees = JourneeCaisse.all_objects.select_related('caisse').in_bulk(set(par_type.get('journee', {}).values()))
     for epk, jpk in par_type.get('journee', {}).items():

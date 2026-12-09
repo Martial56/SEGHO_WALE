@@ -20,12 +20,18 @@ class CentreManager(models.Manager):
 
     Un superuser sans centre actif voit tout, comme dans l'admin
     (voir centres.admin.ModeleCentreAdmin.get_queryset) — évite qu'un
-    superuser sans centre assigné ne voie des pages vides sur le site."""
+    superuser sans centre assigné ne voie des pages vides sur le site.
+
+    Une page qui lit tous les centres (la comptabilité, commune aux centres :
+    voir core.middleware.lit_tous_les_centres) n'est pas filtrée. Seule la
+    lecture change : un enregistrement créé reçoit toujours le centre actif."""
 
     def get_queryset(self):
-        from core.middleware import get_current_centre, get_current_user
-        centre = get_current_centre()
+        from core.middleware import get_current_centre, get_current_user, lit_tous_les_centres
         qs = super().get_queryset()
+        if lit_tous_les_centres():
+            return qs
+        centre = get_current_centre()
         if centre is None:
             user = get_current_user()
             if user is not None and getattr(user, 'is_superuser', False):

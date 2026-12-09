@@ -2503,115 +2503,6 @@ class TestRemiseALaPetiteCaisse(TestCase):
         self.assertEqual(entree.journal.code, 'CAISPC')
 
 
-# ─── Bons de sortie de la petite caisse ────────────────────────────────────────
-
-from . import bons_sortie as bons  # noqa: E402
-from .models import BonSortie  # noqa: E402
-
-
-class TestBonsSortie(TestCase):
-    """L'assistant comptable saisit le bon, le valide lui-même, puis équilibre
-    son écriture, proposée d'après le bon, dans le journal de la petite caisse."""
-
-    def setUp(self):
-        self.admin = User.objects.create_superuser('assistant', password='x')
-        self.jour = timezone.localdate()
-        self.petite = CompteTresorerie.objects.get(libelle='Petite caisse')
-        self.motif = MotifSortie.objects.create(libelle='Fournitures (test)', compte=_compte('60580001'))
-        # Approvisionnement de la petite caisse : 50 000 F.
-        moteur.creer_ecriture(Journal.objects.get(code='OD'), self.jour, 'Fonds de petite caisse',
-                              [(self.petite.compte, None, Decimal('50000'), 0, ''),
-                               (_compte('58800000'), None, 0, Decimal('50000'), '')])
-
-    def _bon(self, montant='12000', valider=True):
-        bon = bons.enregistrer(self.admin, self.petite, self.jour, self.motif, 'Rames de papier',
-                               Decimal(montant), 'Librairie')
-        return bons.valider(bon, self.admin) if valider else bon
-
-    def test_circuit_complet(self):
-        bon = self._bon(valider=False)
-        self.assertTrue(bon.numero.startswith('BS'))
-        self.assertEqual(bon.etape, 'brouillon')
-        bon = bons.valider(bon, self.admin)
-        self.assertEqual(bon.etape, 'a_equilibrer')
-        # L'argent est sorti avant même que l'écriture soit passée.
-        self.assertEqual(bons.disponible(self.petite), Decimal('38000'))
-        ecriture = bons.equilibrer(bon, bons.lignes_proposees(bon), self.admin)
-        self.assertEqual(ecriture.journal.code, 'CAISPC')
-        self.assertEqual(ecriture.piece, bon.numero)
-        self.assertEqual(_lignes(ecriture), {'60580001': (Decimal('12000'), 0), '57100005': (0, Decimal('12000'))})
-        self.assertEqual(BonSortie.objects.get(pk=bon.pk).etape, 'equilibre')
-        self.assertEqual(bons.disponible(self.petite), Decimal('38000'))
-        with self.assertRaises(bons.ErreurBon):
-            bons.equilibrer(bon, bons.lignes_proposees(bon), self.admin)
-
-    def test_pas_au_dela_de_la_caisse(self):
-        self._bon('40000')
-        bon = self._bon('15000', valider=False)
-        with self.assertRaises(bons.ErreurBon):
-            bons.valider(bon, self.admin)        # 10 000 F seulement restent
-        self.assertEqual(BonSortie.objects.get(pk=bon.pk).statut, 'brouillon')
-
-    def test_equilibrage_controle(self):
-        bon = self._bon()
-        charge, transport, caisse = self.motif.compte, _compte('61830002'), self.petite.compte
-        # Pas de changement de total, pas d'oubli de la caisse, débit = crédit.
-        with self.assertRaises(bons.ErreurBon):
-            bons.equilibrer(bon, [(charge, '', Decimal('10000'), 0, ''), (caisse, '', 0, Decimal('10000'), '')],
-                            self.admin)
-        with self.assertRaises(bons.ErreurBon):
-            bons.equilibrer(bon, [(charge, '', Decimal('12000'), 0, ''),
-                                  (_compte('58800000'), '', 0, Decimal('12000'), '')], self.admin)
-        with self.assertRaises(moteur.ErreurCompta):
-            bons.equilibrer(bon, [(charge, '', Decimal('12000'), 0, ''), (caisse, '', 0, Decimal('12000'), ''),
-                                  (transport, '', 0, Decimal('1000'), '')], self.admin)
-        # Répartir la dépense sur deux comptes est permis.
-        ecriture = bons.equilibrer(bon, [(charge, '', Decimal('8000'), 0, ''), (transport, '', Decimal('4000'), 0, ''),
-                                         (caisse, '', 0, Decimal('12000'), '')], self.admin, valider_ecriture=True)
-        self.assertEqual(ecriture.statut, 'validee')
-
-    def test_annulation(self):
-        bon = self._bon()
-        ecriture = bons.equilibrer(bon, bons.lignes_proposees(bon), self.admin)
-        # Brouillon d'écriture supprimé à part : le bon redevient à équilibrer.
-        moteur.supprimer_brouillon(ecriture)
-        bon = BonSortie.objects.get(pk=bon.pk)
-        self.assertEqual(bon.etape, 'a_equilibrer')
-        ecriture = bons.equilibrer(bon, bons.lignes_proposees(bon), self.admin, valider_ecriture=True)
-        with self.assertRaises(bons.ErreurBon):
-            bons.annuler(BonSortie.objects.get(pk=bon.pk))   # écriture validée : contre-passer d'abord
-        moteur.valider([moteur.contre_passer(ecriture, self.admin)], self.admin)
-        bons.annuler(BonSortie.objects.get(pk=bon.pk))
-        self.assertEqual(bons.disponible(self.petite), Decimal('50000'))
-
-    def test_ecrans(self):
-        client = _client(self.admin)
-        self.assertEqual(client.get(reverse('comptabilite:bons_sortie')).status_code, 200)
-        page = client.get(reverse('comptabilite:bon_sortie_nouveau')).content.decode()
-        self.assertIn(f'value="{self.petite.pk}" selected', page)
-        reponse = client.post(reverse('comptabilite:bon_sortie_nouveau'), {
-            'caisse': self.petite.pk, 'date': self.jour.isoformat(), 'motif': self.motif.pk,
-            'libelle': 'Carburant', 'beneficiaire': 'Chauffeur', 'montant': '5000', 'action': 'valider'})
-        bon = BonSortie.objects.get(libelle='Carburant')
-        self.assertRedirects(reponse, reverse('comptabilite:bon_sortie_equilibrer', args=[bon.pk]))
-        page = client.get(reponse.url).content.decode()
-        self.assertIn('value="60580001 ', page)          # compte du motif prérempli
-        self.assertIn('value="57100005 ', page)          # la caisse au crédit
-        self.assertIn('value="5000"', page)
-        client.post(reponse.url, {
-            'compte_0': '60580001', 'libelle_0': 'Carburant', 'tiers_0': '', 'convention_0': '',
-            'debit_0': '5000', 'credit_0': '',
-            'compte_1': '57100005', 'libelle_1': 'Carburant', 'tiers_1': '', 'convention_1': '',
-            'debit_1': '', 'credit_1': '5000', 'action': 'valider'})
-        bon = BonSortie.objects.get(pk=bon.pk)
-        self.assertEqual(bon.etape, 'equilibre')
-        self.assertEqual(bon.ecriture.statut, 'validee')
-        self.assertEqual(client.get(reverse('comptabilite:bon_sortie', args=[bon.pk])).status_code, 200)
-        html = client.get(reverse('comptabilite:bons_sortie')).content.decode()
-        nav = html[html.index('<nav class="o-nav">'):html.index('</nav>')]
-        self.assertIn(reverse('comptabilite:bons_sortie'), nav)
-
-
 # ─── Saisie des journaux (journal × mois, comme Sage) ──────────────────────────
 
 from . import saisie_journaux as sj  # noqa: E402
@@ -2673,7 +2564,8 @@ class TestSaisieDesJournaux(TestCase):
         self.assertEqual(sj.journal_du_mois(self.caispc, self.mois)['solde_fin'], Decimal('25000'))
 
     def test_saisie_par_le_jour_comme_sage(self):
-        donnees = self._saisie()
+        # Une entrée en caisse : le 1er, la petite caisse est encore vide.
+        donnees = self._saisie(debit='', credit='', debit_1='5000', credit_0='5000')
         del donnees['date']
         self.client_admin.post(self._url(), {**donnees, 'jour': '1'})
         self.assertEqual(Ecriture.objects.get(libelle='Achat de timbres').date, self.mois)
@@ -2700,6 +2592,29 @@ class TestSaisieDesJournaux(TestCase):
         # Date hors du mois du journal.
         self.client_admin.post(self._url(), self._saisie(jour=self.mois - timedelta(days=1)))
         self.assertFalse(Ecriture.objects.filter(libelle='Achat de timbres').exists())
+
+    def test_caisse_jamais_negative(self):
+        # La petite caisse a reçu 30 000 F (la remise) : on ne peut pas en sortir 30 001.
+        reponse = self.client_admin.post(self._url(), self._saisie(debit='30001', credit='30001', action='valider'),
+                                         follow=True)
+        self.assertFalse(Ecriture.objects.filter(libelle='Achat de timbres').exists())
+        self.assertContains(reponse, 'Caisse insuffisante')
+        page = reponse.content.decode()
+        self.assertIn('"30001"', page)                   # les lignes tapées sont reprises
+        self.assertIn('id="jm-disponibles"', page)       # de quoi alerter pendant la frappe
+        # Toute la caisse : accepté, elle tombe à zéro.
+        self.client_admin.post(self._url(), self._saisie(debit='30000', credit='30000', action='valider'))
+        self.assertTrue(Ecriture.objects.filter(libelle='Achat de timbres').exists())
+        self.assertEqual(sj.disponible_caisse(self.petite.compte, self.jour), Decimal('0'))
+
+    def test_alerte_caisse_deja_negative(self):
+        # Une sortie passée ailleurs (OD) a mis la petite caisse en négatif.
+        moteur.creer_ecriture(Journal.objects.get(code='OD'), self.jour, 'Sortie hors journal',
+                              [(_compte('60580001'), '', Decimal('35000'), Decimal('0'), None, None),
+                               (self.petite.compte, '', Decimal('0'), Decimal('35000'), None, None)])
+        page = self.client_admin.get(self._url()).content.decode().replace('\xa0', ' ').replace(' ', ' ')
+        self.assertIn('Caisse négative', page)
+        self.assertIn('-5 000 F', page)
 
     def test_mois_cloture(self):
         from . import cloture_journaux
@@ -2806,6 +2721,27 @@ class TestRemiseParEncaissements(TestCase):
         with self.assertRaises(treso.ErreurTresorerie):
             treso.creer_remise(self.caisse, self.petite, None, self.jour, self.admin, paiements=[mm])
 
+    def test_caisse_d_un_autre_centre(self):
+        """La comptabilité est commune aux centres : on remet la caisse de
+        Toumbokro depuis Yamoussoukro. Une journée ouverte depuis le mauvais
+        centre est rangée dans celui de sa caisse."""
+        from centres.models import Centre
+        from core.middleware import centre_actif
+        yakro = Centre.objects.create(nom='Yamoussoukro', code='YK')
+        tbkro = Centre.objects.create(nom='Toumbokro', code='TB')
+        caisse = _caisse(nom='Caisse Toumbokro', code='TBK', centre=tbkro)
+        caissiere = _caissiere('tbk8')
+        with centre_actif(yakro):              # ouverte par quelqu'un dont le centre actif est Yamoussoukro
+            session = regles.ouvrir_session(caissiere, caisse, Decimal('0'))
+        self.assertEqual((session.centre, session.journee.centre), (tbkro, tbkro))
+        _payer(caissiere, _facture(Decimal('2000')), 2000)
+        with centre_actif(yakro):
+            self.assertEqual(treso.disponible_sans_generer(caisse, self.jour), Decimal('2000'))
+            [paiement] = treso.encaissements_a_remettre(caisse, self.jour, self.jour)
+            remise = treso.creer_remise(caisse, self.petite, None, self.jour, self.admin, paiements=[paiement])
+        self.assertEqual(remise.centre, tbkro)
+        self.assertEqual(Ecriture.all_objects.get(origine=f'remise_sortie:{remise.pk}').centre, tbkro)
+
     def test_montant_libre_toujours_possible(self):
         treso.creer_remise(self.caisse, self.petite, Decimal('3000'), self.jour, self.admin)
         self.assertEqual(RemiseBanque.objects.get().paiements.count(), 0)
@@ -2817,3 +2753,55 @@ class TestRemiseParEncaissements(TestCase):
         moteur.ecriture_journee(session.journee)
         ecriture = Ecriture.objects.get(origine=f'journee:{session.journee_id}')
         self.assertEqual(ecriture.numero_facture, session.numero)
+
+
+# ─── Comptabilité commune aux centres ──────────────────────────────────────────
+
+class TestComptabiliteCommuneAuxCentres(TestCase):
+    """Les écrans de la comptabilité montrent tous les centres, quel que soit
+    le centre sélectionné ; le module Caisse reste propre au centre de la
+    caissière, sauf pour le superviseur, seul pour tous les centres."""
+
+    def setUp(self):
+        from centres.models import Centre
+        self.yakro = Centre.objects.create(nom='Yamoussoukro', code='YK')
+        self.tbkro = Centre.objects.create(nom='Toumbokro', code='TB')
+        self.jour = timezone.localdate()
+        self.caisse_tb = _caisse(nom='Caisse Toumbokro', code='TBK', centre=self.tbkro)
+        JourneeCaisse.all_objects.create(caisse=self.caisse_tb, date_journee=self.jour, centre=self.tbkro)
+        self.od = Journal.objects.get(code='OD')
+        moteur.creer_ecriture(self.od, self.jour, 'Loyer de Toumbokro',
+                              [(_compte('60580001'), '', Decimal('7000'), Decimal('0'), None, None),
+                               (_compte('57100005'), '', Decimal('0'), Decimal('7000'), None, None)],
+                              centre=self.tbkro)
+
+    def _a_yamoussoukro(self, user):
+        user.profile.centres.set([self.yakro, self.tbkro])
+        user.profile.centre_actif = self.yakro
+        user.profile.save()
+        return _client(user)
+
+    def test_les_ecrans_comptables_montrent_les_deux_centres(self):
+        client = self._a_yamoussoukro(User.objects.create_superuser('compta9', password='x'))
+        url = reverse('comptabilite:journal_mois', args=[self.od.pk, self.jour.year, self.jour.month])
+        self.assertContains(client.get(url), 'Loyer de Toumbokro')
+        self.assertContains(client.get(reverse('comptabilite:ecritures')), 'Loyer de Toumbokro')
+
+    def test_la_caisse_reste_au_centre_de_la_caissiere(self):
+        caissiere = self._a_yamoussoukro(_caissiere('awa9'))
+        page = caissiere.get(reverse('comptabilite:journees')).content.decode()
+        self.assertNotIn('Caisse Toumbokro', page)
+        superviseur = self._a_yamoussoukro(_superviseur('chef9'))
+        self.assertContains(superviseur.get(reverse('comptabilite:journees')), 'Caisse Toumbokro')
+
+    def test_hors_comptabilite_le_centre_actif_filtre_toujours(self):
+        from django.test import RequestFactory
+        from django.urls import resolve
+        from .acces import lit_tous_les_centres
+        requete = RequestFactory().get('/')
+        requete.user = _caissiere('awa10')
+        for url, attendu in ((reverse('comptabilite:ecritures'), True),
+                             (reverse('comptabilite:journees'), False),
+                             (reverse('dashboard'), False)):
+            requete.resolver_match = resolve(url)
+            self.assertEqual(lit_tous_les_centres(requete), attendu, url)

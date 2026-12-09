@@ -43,6 +43,16 @@ classes du corps et du pied sont ceux qu'attend mdBindConfigForm.
   </div>
 
   <div class="form-field">
+    <label class="field-label" for="{{ form.centre.id_for_label }}">Centre</label>
+    {{ form.centre }}
+    <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">
+      Où se trouve la caisse : ses journées et ses sessions sont rangées dans ce centre,
+      quel que soit le centre sélectionné par la personne qui l'ouvre.
+    </div>
+    {% if form.centre.errors %}<div class="field-error">{{ form.centre.errors.0 }}</div>{% endif %}
+  </div>
+
+  <div class="form-field">
     <label class="field-label">Modes de paiement acceptés</label>
     <div class="cfg-modes">
       {% for choix in form.modes_paiement %}

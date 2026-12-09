@@ -16,6 +16,7 @@ class CurrentUserMiddleware:
         user = getattr(request, 'user', None)
         _locals.current_user = user
         _locals.current_centre = None
+        _locals.tous_centres = False
         _locals.current_ip = _get_client_ip(request)
         request.centre = None
         try:
@@ -27,8 +28,21 @@ class CurrentUserMiddleware:
         finally:
             _locals.current_user = None
             _locals.current_centre = None
+            _locals.tous_centres = False
             _locals.current_ip = None
         return response
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        """Une fois la route connue : les pages communes aux centres (la
+        comptabilité) lisent les données de tous les centres. La règle vit
+        dans le réglage CENTRES_COMMUNS, une fonction (request) -> bool."""
+        from django.conf import settings
+        from django.utils.module_loading import import_string
+        chemin = getattr(settings, 'CENTRES_COMMUNS', None)
+        user = getattr(request, 'user', None)
+        if chemin and user is not None and user.is_authenticated:
+            _locals.tous_centres = bool(import_string(chemin)(request))
+        return None
 
 
 def _get_client_ip(request):
@@ -74,6 +88,12 @@ def get_current_ip():
 def get_current_centre():
     """Return le centre actif de la requête en cours, ou None hors requête."""
     return getattr(_locals, 'current_centre', None)
+
+
+def lit_tous_les_centres():
+    """Vrai pendant une requête sur une page commune aux centres (la
+    comptabilité) : les managers cloisonnés n'y filtrent pas."""
+    return getattr(_locals, 'tous_centres', False)
 
 
 def set_current_centre(centre):

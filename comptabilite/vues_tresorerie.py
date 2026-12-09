@@ -148,9 +148,10 @@ def remises(request):
             soldes[c.pk] = regles.disponible_sans_generer(c, aujourdhui)
         except moteur.ErreurCompta:
             soldes[c.pk] = None
-    liste = list(RemiseBanque.objects.select_related('caisse', 'compte_tresorerie')
+    # Toutes les caisses, tous centres : l'assistant comptable remet sans changer de centre.
+    liste = list(RemiseBanque.all_objects.select_related('caisse', 'compte_tresorerie')
                  .prefetch_related('paiements')[:200])
-    origines = {e.origine: e for e in Ecriture.objects.select_related('journal').filter(
+    origines = {e.origine: e for e in Ecriture.all_objects.select_related('journal').filter(
         origine__in=[f'remise_{c}:{r.pk}' for r in liste for c in ('sortie', 'entree')])}
     for r in liste:
         r.ecriture_sortie = origines.get(f'remise_sortie:{r.pk}')

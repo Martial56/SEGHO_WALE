@@ -48,6 +48,8 @@
 .jm-barre { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 .jm-barre .jm-etat { font-weight: 700; }
 .jm-barre .jm-erreur { color: #b42318; font-weight: 600; }
+.jm-barre .jm-alerte-caisse { color: #a8710a; font-weight: 600; }
+.jm-caisse-negative { border-left: 4px solid #b42318; color: #b42318; font-weight: 600; }
 .jm-origine { color: var(--teal-600); margin-left: 4px; }
 .jm-defile { max-height: 62vh; overflow: auto; }
 @media print { .cpt-actions, .o-nav, .jm-entree, .jm-barre, #jm-encours { display: none !important; } .jm-defile { max-height: none; overflow: visible; } }
@@ -88,6 +90,9 @@
   {% if compte and autres_journaux %}
   <div class="cpt-alerte">Le compte {{ compte.numero }} a aussi bougé de {{ autres_journaux|floatformat:0|intcomma }} F dans d'autres journaux sur la période : son solde comptable au {{ fin|date:"d/m/Y" }} est de {{ solde_compte|floatformat:0|intcomma }} F.</div>
   {% endif %}
+  {% if caisse_negative is not None %}
+  <div class="cpt-alerte jm-caisse-negative"><i class="bi bi-exclamation-triangle-fill"></i> Caisse négative : le compte {{ compte.numero }} {{ compte.intitule }} est à {{ caisse_negative|floatformat:0|intcomma }} F au {{ fin|date:"d/m/Y" }}. Une caisse ne peut pas sortir plus qu'elle ne contient : vérifiez les écritures du mois.</div>
+  {% endif %}
   {% if cloture %}<div class="cpt-alerte">Mois clôturé le {{ cloture.cloturee_le|date:"d/m/Y" }}{% if cloture.cloturee_par %} par {{ cloture.cloturee_par.get_full_name|default:cloture.cloturee_par.username }}{% endif %} : il se consulte, on n'y saisit plus.</div>{% endif %}
 
   <div class="cpt-card">
@@ -102,6 +107,7 @@
       <button type="button" class="cpt-btn" id="jm-annuler" hidden>Annuler la saisie</button>
       <span class="jm-etat cpt-note" id="jm-etat"></span>
       <span class="jm-erreur" id="jm-erreur"></span>
+      <span class="jm-alerte-caisse" id="jm-alerte-caisse"></span>
       <span class="cpt-note" style="margin-left:auto;">Entrée : valide la ligne, la suivante est préremplie pour équilibrer ; l'écriture s'enregistre dès qu'elle est équilibrée · Tab : champ suivant</span>
     </form>
     {% endif %}
@@ -150,7 +156,7 @@
         <td class="num">{{ debit|floatformat:0|intcomma }}</td><td class="num">{{ credit|floatformat:0|intcomma }}</td></tr></tfoot>
     </table>
     </div>
-    <p class="cpt-note" style="margin-top:8px;"><i class="bi bi-diagram-2"></i> pièce d'origine (remise : caisse source → destination via le compte de virements internes ; bon de sortie ; journée de caisse) · <i class="bi bi-arrow-left-right"></i> écriture de l'autre côté d'une remise · <i class="bi bi-hourglass-split"></i> brouillon{% if saisie_ouverte %} · lignes en italique : saisie en cours, pas encore enregistrée{% endif %}.</p>
+    <p class="cpt-note" style="margin-top:8px;"><i class="bi bi-diagram-2"></i> pièce d'origine (remise : caisse source → destination via le compte de virements internes ; journée de caisse) · <i class="bi bi-arrow-left-right"></i> écriture de l'autre côté d'une remise · <i class="bi bi-hourglass-split"></i> brouillon{% if saisie_ouverte %} · lignes en italique : saisie en cours, pas encore enregistrée{% endif %}.</p>
     {% else %}
     <div class="cpt-vide">Aucune écriture dans ce journal en {{ mois|date:"F Y" }}.</div>
     {% endif %}
@@ -160,6 +166,7 @@
 {{ comptes_js|json_script:"jm-comptes" }}
 {{ tiers_js|json_script:"jm-tiers" }}
 {{ encours|json_script:"jm-encours-init" }}
+{{ disponibles|json_script:"jm-disponibles" }}
 {% endif %}
 {% endblock %}
 
@@ -195,6 +202,9 @@
 
   var COMPTES = JSON.parse(document.getElementById('jm-comptes').textContent);
   var TIERS = JSON.parse(document.getElementById('jm-tiers').textContent);
+  // Journal d'une caisse : {jour: ce qu'on peut en sortir ce jour-là}. Vide sinon.
+  var DISPO = JSON.parse(document.getElementById('jm-disponibles').textContent);
+  var alerteCaisse = document.getElementById('jm-alerte-caisse');
   var compteJournal = form.dataset.compteJournal, finJour = parseInt(form.dataset.finJour, 10);
   var f = {};
   document.querySelectorAll('#jm-entree [data-champ]').forEach(function (i) { f[i.dataset.champ] = i; });
@@ -212,6 +222,34 @@
     return { d: Math.round(d * 100) / 100, c: Math.round(c * 100) / 100 };
   }
   function equilibree() { var t = totaux(); return lignes.length >= 2 && t.d === t.c && t.d > 0; }
+
+  // Caisse jamais négative. `net` : ce que l'écriture fait entrer (+) ou sortir (−) de la caisse.
+  function netCaisse(liste) {
+    return Math.round(liste.reduce(function (s, l) {
+      return s + (l.compte === compteJournal ? l.debit - l.credit : 0);
+    }, 0) * 100) / 100;
+  }
+  function depassement(jour, net) {
+    var dispo = DISPO[String(jour)];
+    if (dispo === undefined || net >= 0 || dispo + net >= 0) return null;
+    return 'la caisse ne contient que ' + fmt.format(Math.max(dispo, 0)) + ' F le ' + ('0' + jour).slice(-2)
+           + ' ; cette écriture la ferait passer à ' + fmt.format(Math.round((dispo + net) * 100) / 100) + ' F';
+  }
+  // Alerte pendant la frappe : ligne de la caisse en cours, ou sortie que la caisse devra équilibrer.
+  function alerter() {
+    alerteCaisse.textContent = '';
+    if (!Object.keys(DISPO).length) return;
+    var jour = parseInt(f.jour.value, 10), d = nombre(f.debit.value), c = nombre(f.credit.value);
+    var liste = lignes.concat([{ compte: numeroDe(f.compte.value), debit: d, credit: c }]);
+    var net = netCaisse(liste);
+    if (!liste.some(function (l) { return l.compte === compteJournal; })) {
+      var t = liste.reduce(function (s, l) { return s + l.debit - l.credit; }, 0);
+      net = t > 0 ? -t : 0;      // la caisse sera créditée de l'écart
+    }
+    var msg = depassement(jour, net);
+    if (msg) alerteCaisse.textContent = '⚠ Attention : ' + msg + '.';
+  }
+  ['jour', 'compte', 'debit', 'credit'].forEach(function (k) { f[k].addEventListener('input', alerter); });
 
   // 2. Le champ « Compte » suit le n° de compte général ou tiers tapé.
   function majCompte(champ) {
@@ -293,7 +331,7 @@
 
   // 1. Après chaque ligne, la suivante est préremplie pour équilibrer l'écriture.
   function preparer() {
-    erreur.textContent = '';
+    erreur.textContent = ''; alerteCaisse.textContent = '';
     f.compte.value = ''; f.tiers.value = ''; f.debit.value = ''; f.credit.value = '';
     if (f.convention) f.convention.value = '';
     if (!lignes.length) {
@@ -313,6 +351,7 @@
     if (compteJournal && !lignes.some(function (l) { return l.compte === compteJournal; })) f.compte.value = compteJournal;
     (ecart > 0 ? f.credit : f.debit).value = String(Math.abs(ecart)).replace('.', ',');
     majCompte(f.compte);
+    alerter();
     f.compte.focus(); f.compte.select();
   }
 
@@ -333,8 +372,11 @@
     if (d < 0 || c < 0) return refuser('Les montants sont positifs : choisissez la colonne débit ou crédit.', f.debit);
     if (!d && !c) return refuser('Indiquez un montant au débit ou au crédit.', f.debit);
     if (d && c) return refuser('Une ligne est au débit ou au crédit, pas les deux.', f.debit);
-    lignes.push({ jour: jour, facture: f.facture.value.trim(), piece: f.piece.value.trim(), compte: compte,
-                  tiers: tiers, libelle: libelle, convention: f.convention ? f.convention.value : '', debit: d, credit: c });
+    var ligne = { jour: jour, facture: f.facture.value.trim(), piece: f.piece.value.trim(), compte: compte,
+                  tiers: tiers, libelle: libelle, convention: f.convention ? f.convention.value : '', debit: d, credit: c };
+    var refus = depassement(jour, netCaisse(lignes.concat([ligne])));
+    if (refus) return refuser('Caisse insuffisante : ' + refus + '. Ligne refusée.', d ? f.debit : f.credit);
+    lignes.push(ligne);
     rendre();
     // L'Entrée qui équilibre l'écriture l'enregistre aussitôt (validée si on en a le droit,
     // sinon en brouillon). Pas au rechargement d'une écriture refusée : on ne la renverrait pas en boucle.

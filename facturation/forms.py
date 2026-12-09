@@ -60,12 +60,13 @@ class CaisseForm(forms.ModelForm):
 
     class Meta:
         model = Caisse
-        fields = ['nom', 'code', 'actif', 'modes_paiement', 'caissiers', 'seuil_sortie']
+        fields = ['nom', 'code', 'centre', 'actif', 'modes_paiement', 'caissiers', 'seuil_sortie']
         widgets = {'caissiers': forms.CheckboxSelectMultiple}
         labels = {
             'nom':   "Nom de la caisse",
             'code':  "Code",
             'actif': "Caisse active",
+            'centre': "Centre",
         }
         help_texts = {
             'code':  "Identifiant court et unique, par exemple CTB1.",

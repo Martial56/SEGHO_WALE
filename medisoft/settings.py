@@ -62,6 +62,10 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+# Pages qui lisent les données de tous les centres : la comptabilité est
+# commune aux centres (voir core.middleware.lit_tous_les_centres).
+CENTRES_COMMUNS = 'comptabilite.acces.lit_tous_les_centres'
+
 ROOT_URLCONF = 'medisoft.urls'
 TEMPLATES = [
     {

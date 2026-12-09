@@ -21,8 +21,8 @@ Deux familles :
   écritures. Par défaut, seules les écritures validées comptent ; les
   brouillons s'ajoutent sur demande, pour une situation provisoire.
 
-Les écritures et les pièces suivent le centre actif (ModeleCentre) : chaque
-centre a ses états.
+La comptabilité est commune aux centres : les états réunissent les écritures
+et les pièces de tous les centres (voir comptabilite/acces.py).
 """
 from collections import OrderedDict
 from datetime import timedelta

@@ -37,9 +37,13 @@ def _francs(m):
     return f"{m:,.0f}".replace(',', ' ')
 
 
-def _lignes(compte, fin=None, debut=None):
+def _lignes(compte, fin=None, debut=None, tous_centres=False):
+    """Lignes du compte : celles du centre actif, ou de tous les centres
+    (`tous_centres`) quand on parle de l'argent d'une caisse — il est le même
+    quel que soit le centre sélectionné à l'écran."""
+    ecritures = Ecriture.all_objects if tous_centres else Ecriture.objects
     qs = LigneEcriture.objects.filter(compte=compte,
-                                      ecriture__in=Ecriture.objects.all().values('pk'))
+                                      ecriture__in=ecritures.all().values('pk'))
     if fin:
         qs = qs.filter(ecriture__date__lte=fin)
     if debut:
@@ -47,10 +51,10 @@ def _lignes(compte, fin=None, debut=None):
     return qs
 
 
-def solde_comptable(compte, fin=None):
+def solde_comptable(compte, fin=None, tous_centres=False):
     from django.utils import timezone
     from .ecritures import exclure_exercices_clos
-    qs = exclure_exercices_clos(_lignes(compte, fin), fin or timezone.localdate())
+    qs = exclure_exercices_clos(_lignes(compte, fin, tous_centres=tous_centres), fin or timezone.localdate())
     t = qs.aggregate(d=Sum('debit'), c=Sum('credit'))
     return (t['d'] or ZERO) - (t['c'] or ZERO)
 
@@ -88,9 +92,12 @@ def especes_en_attente(caisse, jour):
 
 def disponible_sans_generer(caisse, jour):
     """Ce que contient la caisse : solde de son compte et espèces encore en
-    attente de comptabilisation."""
+    attente de comptabilisation. Tous centres confondus : la comptabilité est
+    commune, et l'assistant comptable remet toutes les caisses sans changer
+    de centre."""
     from . import ecritures as moteur
-    return solde_comptable(moteur.compte_de_caisse(caisse), jour) + especes_en_attente(caisse, jour)
+    return (solde_comptable(moteur.compte_de_caisse(caisse), jour, tous_centres=True)
+            + especes_en_attente(caisse, jour))
 
 
 def disponible_en_caisse(caisse, jour):
@@ -106,7 +113,7 @@ def encaissements_a_remettre(caisse, debut, fin):
     espèces sont sur le compte de la caisse : chèques et Mobile Money ont
     leurs propres comptes."""
     from facturation.models import Paiement
-    return (Paiement.objects.filter(caisse=caisse, mode_paiement='especes', reglement_assurance__isnull=True,
+    return (Paiement.all_objects.filter(caisse=caisse, mode_paiement='especes', reglement_assurance__isnull=True,
                                     date_paiement__date__range=[debut, fin], remises__isnull=True)
             .select_related('facture__patient', 'session__caissiere').order_by('date_paiement', 'pk'))
 
@@ -156,8 +163,10 @@ def creer_remise(caisse, compte_tresorerie, montant, jour, par, reference='', ob
     if montant > disponible:
         raise ErreurTresorerie(f"La caisse {caisse} ne contient que {_francs(disponible)} F selon les comptes.")
     with transaction.atomic():
+        # Rangée, avec ses écritures, dans le centre de la caisse remise.
         remise = RemiseBanque.objects.create(caisse=caisse, compte_tresorerie=compte_tresorerie, montant=montant,
-                                             date=jour, reference=reference, observation=observation, cree_par=par)
+                                             date=jour, reference=reference, observation=observation, cree_par=par,
+                                             centre=caisse.centre)
         if paiements:
             remise.paiements.set(paiements)
         # Le OK de la remise passe ses deux écritures dans les journaux : validées,

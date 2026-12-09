@@ -70,7 +70,9 @@ def journal_mois(request, pk, annee, mois):
             libelle = request.POST.get('libelle', '').strip()
             if not libelle:
                 raise moteur.ErreurCompta("Indiquez le libellé de l'écriture.")
-            ecriture = moteur.creer_ecriture(journal, jour, libelle, lignes_ecriture(lignes_saisies),
+            lignes = lignes_ecriture(lignes_saisies)
+            regles.controler_caisses(lignes, jour)     # une caisse ne passe jamais en négatif
+            ecriture = moteur.creer_ecriture(journal, jour, libelle, lignes,
                                              piece=request.POST.get('piece', '').strip(), par=request.user,
                                              numero_facture=request.POST.get('numero_facture', '').strip())
             if peut_passer and request.POST.get('action') == 'valider':
@@ -87,6 +89,10 @@ def journal_mois(request, pk, annee, mois):
     saisie_ouverte = (contenu['cloture'] is None and exercice is not None and exercice.statut == 'ouvert'
                       and journal.actif and request.user.has_perm('comptabilite.add_ecriture'))
     precedent, suivant = regles.mois_voisin(debut, -1), regles.mois_voisin(debut, 1)
+    compte = contenu['compte']
+    caisse = compte is not None and regles.est_caisse(compte)
+    # Journal d'une caisse : ce qu'elle contient, pour l'alerte de caisse négative.
+    disponible_fin = regles.disponible_caisse(compte, fin) if caisse else None
     comptes = Compte.objects.imputables()
     plan_tiers = Tiers.objects.filter(actif=True).select_related('compte_collectif')
     # Lignes déjà tapées d'une écriture refusée : la saisie les reprend telles quelles.
@@ -107,4 +113,6 @@ def journal_mois(request, pk, annee, mois):
         'tiers_js': ({t.numero: [t.intitule, t.compte_collectif.numero if t.compte_collectif else '']
                       for t in plan_tiers} if saisie_ouverte else {}),
         'encours': encours,
+        'caisse_negative': disponible_fin if caisse and disponible_fin < 0 else None,
+        'disponibles': regles.disponibles_du_mois(compte, debut, fin) if caisse and saisie_ouverte else {},
     })

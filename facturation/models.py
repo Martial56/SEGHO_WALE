@@ -377,12 +377,16 @@ class Caisse(models.Model):
     n'ayant jamais reçu une seule ligne. Le modèle vit désormais là où il est
     lu, à côté de `Facture` et `Paiement`.
 
-    Volontairement pas un `ModeleCentre` : une caisse n'appartient pas à un
-    centre, elle en désigne un (« Caisse Toumbokro »).
+    Volontairement pas un `ModeleCentre` : la caisse reste visible de tous
+    les centres (la comptabilité et le superviseur sont communs). Son champ
+    `centre` dit seulement où elle se trouve : ses journées et ses sessions y
+    sont rangées, quel que soit le centre actif de qui l'ouvre.
     """
 
     nom = models.CharField(max_length=100, verbose_name="Nom")
     code = models.CharField(max_length=20, unique=True, verbose_name="Code")
+    centre = models.ForeignKey('centres.Centre', on_delete=models.PROTECT, null=True, blank=True,
+                               related_name='caisses', verbose_name="Centre")
     actif = models.BooleanField(default=True, verbose_name="Active")
     # Codes séparés par des virgules, pris dans `Paiement.MODE`. Une liste
     # plutôt qu'une table de liaison : les modes sont une énumération figée du
