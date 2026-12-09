@@ -3,7 +3,8 @@
 La comptabilité est commune aux centres (Yamoussoukro, Toumbokro) : ses
 écrans montrent les données de tous les centres, quel que soit le centre
 sélectionné. Le module Caisse reste propre au centre de la caissière, sauf
-pour le superviseur, seul pour tous les centres.
+les écrans de supervision (journées, sessions, sorties) pour le superviseur,
+seul pour tous les centres.
 
 Seule la lecture est concernée : un enregistrement créé depuis ces écrans
 reçoit le centre actif, et le moteur range chaque écriture dans le centre de
@@ -32,11 +33,14 @@ def module_de_la_route(match):
 
 def lit_tous_les_centres(request):
     """Réglage CENTRES_COMMUNS : vrai sur les écrans de la comptabilité, et
-    sur ceux de la caisse pour le superviseur."""
+    pour le superviseur sur ceux qu'il supervise (journées, sessions, sorties
+    de caisse). Les factures et l'encaissement restent au centre actif."""
     match = getattr(request, 'resolver_match', None)
     if match is None or match.namespace not in ('comptabilite', 'facturation'):
         return False
     if module_de_la_route(match) == 'comptabilite':
         return True
+    if match.namespace != 'comptabilite':
+        return False
     from .caisse import peut_superviser
     return peut_superviser(request.user)

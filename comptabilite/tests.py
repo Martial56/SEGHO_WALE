@@ -2802,6 +2802,7 @@ class TestComptabiliteCommuneAuxCentres(TestCase):
         requete.user = _caissiere('awa10')
         for url, attendu in ((reverse('comptabilite:ecritures'), True),
                              (reverse('comptabilite:journees'), False),
+                             (reverse('facturation:list'), False),
                              (reverse('dashboard'), False)):
             requete.resolver_match = resolve(url)
             self.assertEqual(lit_tous_les_centres(requete), attendu, url)
