@@ -427,7 +427,7 @@ html[data-theme="dark"] .rh-page-link.active { background: var(--rh-600); color:
             {% endif %}
             {% if perms.employer.delete_employe %}
             <form method="post" action="{% url 'rh_supprimer' emp.pk %}" style="display:inline;"
-                  onsubmit="return confirm('Supprimer {{ emp.nom_complet }} ?\nCette action est irréversible.')">
+                  data-confirmer="Supprimer {{ emp.nom_complet }} ?&#10;Cette action est irréversible." data-confirmer-danger data-confirmer-ok="Supprimer">
               {% csrf_token %}
               <button type="submit" class="rh-icon-btn rh-icon-btn-del" title="Supprimer">
                 <i class="bi bi-trash"></i>

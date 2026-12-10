@@ -163,11 +163,11 @@ html[data-theme="dark"] .jr-table tbody tr:hover { background: rgba(var(--teal-5
     <span>{{ page_obj.paginator.count }} entrée{{ page_obj.paginator.count|pluralize }} sur {{ total_count }} au total</span>
     <div class="jr-toolbar-actions">
       <button type="submit" form="jr-form-selection" id="jr-btn-selection" class="jr-btn-danger" disabled
-              onclick="return confirm('Supprimer les entrées sélectionnées ?');">
+              data-confirmer="Supprimer les entrées sélectionnées ?" data-confirmer-danger data-confirmer-ok="Supprimer">
         <i class="bi bi-trash3"></i> Supprimer la sélection
       </button>
       <button type="submit" form="jr-form-vider" class="jr-btn-danger-solid"
-              onclick="return confirm('Vider tout le journal ? Cette action est irréversible.');">
+              data-confirmer="Vider tout le journal ? Cette action est irréversible." data-confirmer-danger>
         <i class="bi bi-x-octagon"></i> Vider le journal
       </button>
     </div>

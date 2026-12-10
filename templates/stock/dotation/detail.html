@@ -167,11 +167,11 @@
         </div>
         <div style="display:flex;flex-direction:column;gap:8px;">
           <button type="submit" form="form-valider" class="btn-st"
-            onclick="if(confirm('Confirmer la validation de cette dotation ? Le stock central sera déduit en conséquence.')){document.getElementById('form-action').value='approuver';}else{event.preventDefault();}">
+            data-confirmer="Confirmer la validation de cette dotation ? Le stock central sera déduit en conséquence." onclick="document.getElementById('form-action').value='approuver';">
             <i class="bi bi-check-lg"></i> Valider la dotation
           </button>
           <button type="submit" form="form-valider" class="btn-st-outline" style="border-color:var(--rose-btn);color:var(--rose-btn);"
-            onclick="if(confirm('Refuser cette demande ?')){document.getElementById('form-action').value='refuser';}else{event.preventDefault();}">
+            data-confirmer="Refuser cette demande ?" data-confirmer-danger onclick="document.getElementById('form-action').value='refuser';">
             <i class="bi bi-x-lg"></i> Refuser
           </button>
         </div>

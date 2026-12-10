@@ -104,7 +104,7 @@
             {% endif %}
             {% if perms.conges.delete_palieranciennete %}
             <form method="post" action="{% url 'conge_palier_delete' p.pk %}" style="display:inline;"
-              onsubmit="return confirm('Supprimer ce palier ({{ p.annees_min }} ans) ?');">
+              data-confirmer="Supprimer ce palier ({{ p.annees_min }} ans) ?" data-confirmer-danger data-confirmer-ok="Supprimer">
               {% csrf_token %}
               <button type="submit" class="o-ctrl-btn" title="Supprimer" style="color:var(--rose-btn);"><i class="bi bi-trash"></i></button>
             </form>

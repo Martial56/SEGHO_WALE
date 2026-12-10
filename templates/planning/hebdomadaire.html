@@ -341,7 +341,7 @@ sur une seule page, quel que soit le nombre de bureaux/créneaux. -->
   </form>
   {% if can_delete_pub %}
   <form method="post" action="{% url 'planning_supprimer' planning.pk %}" style="display:inline"
-        onsubmit="return confirm('Supprimer définitivement ce planning ?')">
+        data-confirmer="Supprimer définitivement ce planning ?" data-confirmer-danger data-confirmer-ok="Supprimer">
     {% csrf_token %}
     <button type="submit" class="btn-danger-sm" style="padding:7px 14px;font-size:13px;">
       <i class="bi bi-trash"></i>

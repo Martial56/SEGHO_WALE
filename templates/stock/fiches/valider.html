@@ -43,8 +43,7 @@
   <div class="action-bar-buttons">
     {% if peut_gerer_stock and perms.stock.change_fichebesoins %}
     <button type="button" class="btn-rejeter"
-      onclick="if(confirm('Rejeter cette fiche de besoins ? Cette action est définitive.'))
-               { document.getElementById('form-action').value='rejeter'; document.getElementById('form-valider').submit(); }">
+      data-confirmer="Rejeter cette fiche de besoins ? Cette action est définitive." data-confirmer-danger onclick="{ document.getElementById('form-action').value='rejeter'; document.getElementById('form-valider').submit(); }">
       <i class="bi bi-x-lg"></i> Rejeter
     </button>
     {% endif %}
@@ -167,8 +166,7 @@
   </a>
   {% if peut_gerer_stock and perms.stock.change_fichebesoins %}
   <button type="button" class="btn-rejeter"
-    onclick="if(confirm('Rejeter cette fiche de besoins ?'))
-             { document.getElementById('form-action').value='rejeter'; document.getElementById('form-valider').submit(); }">
+    data-confirmer="Rejeter cette fiche de besoins ?" data-confirmer-danger onclick="{ document.getElementById('form-action').value='rejeter'; document.getElementById('form-valider').submit(); }">
     <i class="bi bi-x-circle"></i> Rejeter la fiche
   </button>
   {% endif %}

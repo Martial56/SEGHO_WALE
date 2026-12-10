@@ -263,7 +263,7 @@ html[data-theme="dark"] .cfg-panneau-tete { background: var(--surface); }
       {% if not configuration.est_defaut %}
       <button type="submit" name="action" value="defaut" id="cfg-revenir-defaut"
               class="cfg-btn cfg-btn-danger"
-              onclick="return confirm('Abandonner votre fiche et revenir au format par défaut ?');">
+              data-confirmer="Abandonner votre fiche et revenir au format par défaut ?" data-confirmer-danger>
         <i class="bi bi-arrow-counterclockwise"></i> Revenir au format par défaut
       </button>
       {% endif %}
@@ -296,7 +296,7 @@ html[data-theme="dark"] .cfg-panneau-tete { background: var(--surface); }
         <button type="submit" name="action" value="partager" class="cfg-btn cfg-btn-discret">Proposer aux autres</button>
         {% endif %}
       </form>
-      <form method="post" onsubmit="return confirm('Supprimer « {{ fiche.nom|escapejs }} » ?');">{% csrf_token %}
+      <form method="post" data-confirmer="Supprimer « {{ fiche.nom }} » ?" data-confirmer-danger data-confirmer-ok="Supprimer">{% csrf_token %}
         <input type="hidden" name="config" value="{{ fiche.pk }}">
         <button type="submit" name="action" value="supprimer" class="cfg-btn cfg-btn-danger">Supprimer</button>
       </form>
@@ -505,9 +505,9 @@ Le filtre échappe `<`, `>` et `&`, et pose lui-même l'élément et son id.{% e
         alert('La fiche doit garder au moins un bloc.');
         return;
       }
-      if (confirm('Supprimer le bloc « ' + titre.value +' » et ses lignes ?')) {
+      confirmer('Supprimer le bloc « ' + titre.value + ' » et ses lignes ?', function () {
         bloc.remove();
-      }
+      }, { danger: true, ok: 'Supprimer' });
     });
     tete.appendChild(titre); tete.appendChild(colonne); tete.appendChild(supprBloc);
 

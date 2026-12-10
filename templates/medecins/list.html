@@ -164,7 +164,7 @@
               {% endif %}
               {% if can_manage and perms.medecins.delete_medecin %}
               <form method="post" action="{% url 'medecin_supprimer' med.pk %}" style="display:inline;"
-                    onsubmit="return confirm('Supprimer {{ med.titre }} {{ med.nom }} {{ med.prenoms }} ?\nCette action est irréversible.')">
+                    data-confirmer="Supprimer {{ med.titre }} {{ med.nom }} {{ med.prenoms }} ?&#10;Cette action est irréversible." data-confirmer-danger data-confirmer-ok="Supprimer">
                 {% csrf_token %}
                 <button type="submit" class="btn-md-del" title="Supprimer">
                   <i class="bi bi-trash"></i>
@@ -252,7 +252,7 @@
               {% endif %}
               {% if can_manage and perms.medecins.delete_medecin %}
               <form method="post" action="{% url 'medecin_supprimer' med.pk %}" style="display:inline;"
-                    onsubmit="return confirm('Supprimer {{ med.titre }} {{ med.nom }} {{ med.prenoms }} ?')">
+                    data-confirmer="Supprimer {{ med.titre }} {{ med.nom }} {{ med.prenoms }} ?" data-confirmer-danger data-confirmer-ok="Supprimer">
                 {% csrf_token %}
                 <button type="submit" class="btn-md-del" style="padding:3px 9px;font-size:11.5px;" title="Supprimer">
                   <i class="bi bi-trash"></i>

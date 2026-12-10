@@ -72,7 +72,7 @@
         </button>
       </form>
       <form method="post" style="display:inline;"
-            onsubmit="return confirm('Confirmer la validation ? Cette action est irréversible.');">
+            data-confirmer="Confirmer la validation ? Cette action est irréversible." data-confirmer-danger>
         {% csrf_token %}
         <input type="hidden" name="action" value="valider">
         <button type="submit" class="btn-ph" style="font-size:11.5px; padding:5px 12px;">

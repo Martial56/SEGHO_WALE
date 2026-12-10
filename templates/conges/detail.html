@@ -242,7 +242,7 @@ html[data-theme="dark"] .motif-block{background:rgba(var(--teal-400-rgb), 0.1);}
     {% endif %}
     <form method="post" action="{% url 'conge_terminer' conge.pk %}" style="display:inline;">
       {% csrf_token %}
-      <button type="submit" class="btn-cg" onclick="return confirm('Marquer cette demande comme terminée ?')">
+      <button type="submit" class="btn-cg" data-confirmer="Marquer cette demande comme terminée ?">
         <i class="bi bi-check2-all"></i> Terminer
       </button>
     </form>
@@ -435,7 +435,7 @@ html[data-theme="dark"] .motif-block{background:rgba(var(--teal-400-rgb), 0.1);}
           <input type="text" name="motif_annulation" class="cg-input"
                  placeholder="Raison…" style="margin-bottom:12px;">
           <button type="submit" class="btn-danger-sm" style="width:100%;padding:9px;justify-content:center;"
-                  onclick="return confirm('Annuler cette demande ?')">
+                  data-confirmer="Annuler cette demande ?" data-confirmer-danger>
             <i class="bi bi-trash3"></i> Annuler la demande
           </button>
         </form>

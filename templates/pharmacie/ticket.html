@@ -154,7 +154,7 @@
     {% endif %}
     {% if can_annuler and vente.statut == 'payee' %}
     <form method="post" action="{% url 'pharmacie_annuler_vente' pharmacie vente.pk %}"
-          onsubmit="return confirm('Annuler la vente {{ vente.numero }} ? Le stock vendu sera restitué.')">
+          data-confirmer="Annuler la vente {{ vente.numero }} ? Le stock vendu sera restitué." data-confirmer-danger>
       {% csrf_token %}
       <button type="submit" class="btn-ph-del">
         <i class="bi bi-x-circle"></i> Annuler la vente

@@ -55,7 +55,7 @@
       <form method="post" action="{% url 'stock_fiche_soumettre' fiche.pk %}" style="display:inline;">
         {% csrf_token %}
         <button type="submit" class="btn-st"
-          onclick="return confirm('Soumettre cette fiche pour validation ? Elle ne sera plus modifiable.')">
+          data-confirmer="Soumettre cette fiche pour validation ? Elle ne sera plus modifiable.">
           <i class="bi bi-send-arrow-up"></i> Soumettre pour validation
         </button>
       </form>

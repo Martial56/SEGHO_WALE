@@ -20,12 +20,12 @@
       {% if peut_passer %}
         {% if ecriture.statut == 'brouillon' %}
         <form method="post" action="{% url 'comptabilite:ecriture_action' ecriture.pk %}">{% csrf_token %}
-          <button name="action" value="valider" class="cpt-btn primaire" onclick="return confirm('Valider cette écriture ? Elle sera numérotée et ne pourra plus être modifiée.');"><i class="bi bi-check2"></i> Valider</button>
-          <button name="action" value="supprimer" class="cpt-btn danger" onclick="return confirm('Supprimer ce brouillon ?');">Supprimer</button>
+          <button name="action" value="valider" class="cpt-btn primaire" data-confirmer="Valider cette écriture ? Elle sera numérotée et ne pourra plus être modifiée."><i class="bi bi-check2"></i> Valider</button>
+          <button name="action" value="supprimer" class="cpt-btn danger" data-confirmer="Supprimer ce brouillon ?" data-confirmer-danger data-confirmer-ok="Supprimer">Supprimer</button>
         </form>
         {% elif not contre_passee_par %}
         <form method="post" action="{% url 'comptabilite:ecriture_action' ecriture.pk %}">{% csrf_token %}
-          <button name="action" value="contre_passer" class="cpt-btn danger" onclick="return confirm('Préparer la contre-passation de cette écriture ?');"><i class="bi bi-arrow-counterclockwise"></i> Contre-passer</button>
+          <button name="action" value="contre_passer" class="cpt-btn danger" data-confirmer="Préparer la contre-passation de cette écriture ?" data-confirmer-danger><i class="bi bi-arrow-counterclockwise"></i> Contre-passer</button>
         </form>
         {% endif %}
       {% endif %}

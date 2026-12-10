@@ -41,7 +41,7 @@
   <form method="post" class="cpt-card">
     {% csrf_token %}<input type="hidden" name="exercice" value="{{ exercice.pk }}">
     <div class="cpt-note" style="margin-bottom:10px;">Prépare en brouillon la constitution des fonds dédiés au {{ exercice.date_fin|date:"d/m/Y" }} et leur reprise le lendemain. À faire une fois l'exercice complet, avant sa clôture. Les comptes utilisés sont ceux des correspondances « Fonds dédiés » (à confirmer par l'expert-comptable).</div>
-    <button class="cpt-btn primaire" onclick="return confirm('Préparer les écritures de fonds dédiés ?');">Préparer les écritures</button>
+    <button class="cpt-btn primaire" data-confirmer="Préparer les écritures de fonds dédiés ?">Préparer les écritures</button>
   </form>
   {% endif %}
 </div>

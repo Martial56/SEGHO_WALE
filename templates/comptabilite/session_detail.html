@@ -103,7 +103,7 @@
           <td><span class="cpt-badge {% if s.statut == 'payee' %}validee{% elif s.statut == 'en_attente' %}cloturee{% else %}ouverte{% endif %}">{{ s.get_statut_display }}</span></td>
           <td class="num">{{ s.montant|floatformat:0|intcomma }} F</td>
           <td>{% if s.statut == 'en_attente' and est_la_mienne %}
-            <form method="post" action="{% url 'comptabilite:sortie_annuler' s.pk %}" onsubmit="return confirm('Annuler cette demande ?');">{% csrf_token %}<button class="cpt-btn" style="padding:3px 8px;font-size:11px;">Annuler</button></form>
+            <form method="post" action="{% url 'comptabilite:sortie_annuler' s.pk %}" data-confirmer="Annuler cette demande ?" data-confirmer-danger data-confirmer-ok="Oui, annuler la demande">{% csrf_token %}<button class="cpt-btn" style="padding:3px 8px;font-size:11px;">Annuler</button></form>
           {% endif %}</td>
         </tr>
         {% endfor %}

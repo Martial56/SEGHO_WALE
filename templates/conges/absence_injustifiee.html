@@ -137,7 +137,7 @@ html[data-theme="dark"] .abs-warn-text  { color:var(--cg-muted); }
         <div class="form-actions">
           <a href="{% url 'conge_detail' conge.pk %}" class="btn-form-cancel">Annuler</a>
           <button type="submit" class="btn-form-submit" style="background:var(--rose);"
-                  onclick="return confirm('Confirmer le traitement du dépassement de {{ jours_depasses }} jour(s) ?')">
+                  data-confirmer="Confirmer le traitement du dépassement de {{ jours_depasses }} jour(s) ?">
             <i class="bi bi-check-lg"></i> Confirmer
           </button>
         </div>

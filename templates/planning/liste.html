@@ -176,7 +176,7 @@ html[data-theme="dark"] .badge-brouillon { background: #3d2e00; color: #ffd666; 
             {% if can_manage and not planning.publie or can_delete_published and planning.publie %}
             <form method="post" action="{% url 'planning_supprimer' planning.pk %}"
                   style="display:inline"
-                  onsubmit="return confirm('Supprimer le planning du {{ planning.semaine_debut }} ?')">
+                  data-confirmer="Supprimer le planning du {{ planning.semaine_debut }} ?" data-confirmer-danger data-confirmer-ok="Supprimer">
               {% csrf_token %}
               <button type="submit" class="btn-danger-sm"><i class="bi bi-trash"></i></button>
             </form>

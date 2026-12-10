@@ -107,7 +107,7 @@ html[data-theme="dark"] .modal-box { background: var(--st-surface); }
       <i class="bi bi-pencil"></i> Modifier
     </a>
     <form method="post" action="{% url 'stock_commande_envoyer' commande.pk %}" style="display:inline;"
-      onsubmit="return confirm('Envoyer la commande au fournisseur {{ commande.fournisseur.nom }} ?');">
+      data-confirmer="Envoyer la commande au fournisseur {{ commande.fournisseur.nom }} ?">
       {% csrf_token %}
       <button type="submit" class="btn-st"><i class="bi bi-send"></i> Envoyer</button>
     </form>
@@ -426,7 +426,11 @@ function majSelectionCount(){
 }
 
 function supprimerLigne(ligneId, btn){
-  if(!confirm('Supprimer cette ligne ?')) return;
+  confirmer('Supprimer cette ligne ?', function () { supprimerLigneConfirmee(ligneId, btn); },
+            { danger: true, ok: 'Supprimer' });
+}
+
+function supprimerLigneConfirmee(ligneId, btn){
   if(btn) btn.disabled = true;
   fetch('/stock/commandes/{{ commande.pk }}/ligne/'+ligneId+'/supprimer/', {
     method:'POST', headers:{'X-CSRFToken':CSRF}

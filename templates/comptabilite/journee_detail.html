@@ -30,7 +30,7 @@
     <div class="cpt-actions">
       <a href="{% url 'comptabilite:journees' %}?date={{ journee.date_journee|date:'Y-m-d' }}" class="cpt-btn">Toutes les caisses</a>
       {% if not journee.est_ouverte and not journee.est_comptabilisee and peut_superviser %}
-      <form method="post" action="{% url 'comptabilite:journee_rouvrir' journee.pk %}" onsubmit="return confirm('Rouvrir cette journée ?');">
+      <form method="post" action="{% url 'comptabilite:journee_rouvrir' journee.pk %}" data-confirmer="Rouvrir cette journée ?" data-confirmer-danger data-confirmer-ok="Rouvrir">
         {% csrf_token %}<button class="cpt-btn danger"><i class="bi bi-unlock"></i> Rouvrir</button>
       </form>
       {% endif %}
@@ -152,7 +152,7 @@
     <h2>Clôturer la journée</h2>
     {% if resume.toutes_closes %}
     {% if peut_superviser %}<div class="cpt-note" style="margin-bottom:8px;">Vous êtes le contrôleur : clôturer valide aussi le point journalier (toutes les sessions). Les ventes passent ensuite au comptable.</div>{% endif %}
-    <form method="post" action="{% url 'comptabilite:journee_cloturer' journee.pk %}" onsubmit="return confirm('{% if peut_superviser %}Clôturer et valider la journée de cette caisse ?{% else %}Clôturer la journée de cette caisse ?{% endif %}');">
+    <form method="post" action="{% url 'comptabilite:journee_cloturer' journee.pk %}" data-confirmer="{% if peut_superviser %}Clôturer et valider la journée de cette caisse ?{% else %}Clôturer la journée de cette caisse ?{% endif %}" data-confirmer-ok="{% if peut_superviser %}Clôturer et valider{% else %}Clôturer{% endif %}">
       {% csrf_token %}
       <div class="cpt-field"><label for="obs">Observations (facultatives)</label>
         <textarea class="cpt-textarea" id="obs" name="observations"></textarea></div>
@@ -168,7 +168,7 @@
     <h2>Point journalier</h2>
     {% if peut_superviser %}
     <div class="cpt-note" style="margin-bottom:8px;">Clôturée par une caissière : vérifiez les pochettes, les écarts et les montants par mode, puis validez. La validation vaut pour toutes les sessions de la journée.</div>
-    <form method="post" action="{% url 'comptabilite:journee_valider' journee.pk %}" onsubmit="return confirm('Valider le point journalier de cette caisse ?');">
+    <form method="post" action="{% url 'comptabilite:journee_valider' journee.pk %}" data-confirmer="Valider le point journalier de cette caisse ?" data-confirmer-titre="Validation de la journée" data-confirmer-ok="Valider la journée">
       {% csrf_token %}
       <div class="cpt-field"><label for="obs-val">Observation (facultative)</label>
         <textarea class="cpt-textarea" id="obs-val" name="observation" placeholder="Pochettes reçues, comptages vérifiés…"></textarea></div>

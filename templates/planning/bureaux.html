@@ -208,7 +208,7 @@ html[data-theme="dark"] .plage-edit-wrap input[type="text"]:focus { border-botto
         <!-- Supprimer -->
         <form method="post" action="{% url 'planning_bureau_delete' bureau.pk %}"
               style="display:inline"
-              onsubmit="return confirm('Supprimer le bureau « {{ bureau.nom }} » ?')">
+              data-confirmer="Supprimer le bureau « {{ bureau.nom }} » ?" data-confirmer-danger data-confirmer-ok="Supprimer">
           {% csrf_token %}
           <button type="submit" class="btn-danger-sm"><i class="bi bi-trash"></i></button>
         </form>
@@ -268,7 +268,7 @@ html[data-theme="dark"] .plage-edit-wrap input[type="text"]:focus { border-botto
               {% if perms.planning.delete_plagehoraire %}
               <form method="post" action="{% url 'planning_plage_delete' plage.pk %}"
                     style="display:inline"
-                    onsubmit="return confirm('Supprimer la plage « {{ plage.code }} » ?')">
+                    data-confirmer="Supprimer la plage « {{ plage.code }} » ?" data-confirmer-danger data-confirmer-ok="Supprimer">
                 {% csrf_token %}
                 <button type="submit" class="btn-chip-del" title="Supprimer">
                   <i class="bi bi-x-lg"></i>
@@ -375,7 +375,7 @@ html[data-theme="dark"] .plage-edit-wrap input[type="text"]:focus { border-botto
           {% if perms.planning.delete_permanencecreneaumodele %}
           <form method="post" action="{% url 'planning_permanence_modele_delete' modele.pk %}"
                 style="display:inline"
-                onsubmit="return confirm('Supprimer le créneau « {{ modele.libelle }} » ?')">
+                data-confirmer="Supprimer le créneau « {{ modele.libelle }} » ?" data-confirmer-danger data-confirmer-ok="Supprimer">
             {% csrf_token %}
             <button type="submit" class="btn-chip-del" title="Supprimer">
               <i class="bi bi-x-lg"></i>

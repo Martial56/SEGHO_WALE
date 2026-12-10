@@ -562,11 +562,9 @@ html[data-theme="dark"] .biometric-ok { color:var(--rh-300); }
           setTimeout(function () { window.location.reload(); }, 1200);
         } else if (data.needs_confirm) {
           lbBusy = false;
-          if (confirm(data.message)) {
-            submitScan(rawText, true);
-          } else {
-            setStatus('Liaison annulée — présentez la bonne carte.');
-          }
+          confirmer(data.message, function () { submitScan(rawText, true); }, {
+            siAnnule: function () { setStatus('Liaison annulée — présentez la bonne carte.'); }
+          });
         } else {
           lbBusy = false;
           setStatus('<i class="bi bi-x-circle-fill"></i> ' + (data.error || 'Erreur.'), '#dc2626');
@@ -914,7 +912,7 @@ html[data-theme="dark"] .biometric-ok { color:var(--rh-300); }
               </a>
               {% if can_manage and perms.employer.delete_documentemploye %}
               <form method="post" action="{% url 'rh_doc_delete' employe.pk doc.pk %}"
-                    onsubmit="return confirm('Supprimer ce document ?');" style="display:inline;">
+                    data-confirmer="Supprimer ce document ?" data-confirmer-danger data-confirmer-ok="Supprimer" style="display:inline;">
                 {% csrf_token %}
                 <button type="submit" class="btn-danger-sm" title="Supprimer">
                   <i class="bi bi-trash3"></i>
@@ -1078,7 +1076,7 @@ html[data-theme="dark"] .biometric-ok { color:var(--rh-300); }
             <td style="text-align:right; width:40px;">
               {% if can_manage and perms.employer.delete_infosupplementaire %}
               <form method="post" action="{% url 'rh_info_delete' employe.pk info.pk %}"
-                    onsubmit="return confirm('Supprimer cet élément ?');" style="display:inline;">
+                    data-confirmer="Supprimer cet élément ?" data-confirmer-danger data-confirmer-ok="Supprimer" style="display:inline;">
                 {% csrf_token %}
                 <button type="submit" class="btn-danger-sm" title="Supprimer">
                   <i class="bi bi-x-lg"></i>

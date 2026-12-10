@@ -133,7 +133,7 @@ html[data-theme="dark"] .badge-inactif { background: #3d2e00; color: #ffd666; }
                 {% if perms.planning.delete_medecinsignataire %}
                 <form method="post" action="{% url 'planning_medecin_delete' m.pk %}"
                       style="display:inline"
-                      onsubmit="return confirm('Supprimer « {{ m.nom }} » ?')">
+                      data-confirmer="Supprimer « {{ m.nom }} » ?" data-confirmer-danger data-confirmer-ok="Supprimer">
                   {% csrf_token %}
                   <button type="submit" class="btn-danger-sm"><i class="bi bi-trash"></i></button>
                 </form>

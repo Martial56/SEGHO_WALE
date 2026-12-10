@@ -426,12 +426,13 @@ function modalLabel(txt) {
 
 /* ── Supprimer ligne AJAX ── */
 function deleteLigne(model, pk, btn) {
-  if (!confirm('Supprimer cette ligne ?')) return;
-  fetch('/services/ajax/delete-ligne/' + model + '/' + pk + '/', {
-    method: 'POST', headers: { 'X-CSRFToken': CSRF }
-  }).then(function(r) { return r.json(); }).then(function(d) {
-    if (d.ok) btn.closest('tr').remove();
-  });
+  confirmer('Supprimer cette ligne ?', function () {
+    fetch('/services/ajax/delete-ligne/' + model + '/' + pk + '/', {
+      method: 'POST', headers: { 'X-CSRFToken': CSRF }
+    }).then(function(r) { return r.json(); }).then(function(d) {
+      if (d.ok) btn.closest('tr').remove();
+    });
+  }, { danger: true, ok: 'Supprimer' });
 }
 
 /* ── Ajouter fournisseur ── */

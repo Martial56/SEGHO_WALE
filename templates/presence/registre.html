@@ -192,8 +192,7 @@
     {% if service_sel %}<input type="hidden" name="service" value="{{ service_sel.pk }}">{% endif %}
     {% with date_fr=selected_date|date:"d/m/Y" %}
     <button type="submit" class="btn-pr-outline" style="border-color:var(--rose);color:var(--rose-btn);"
-            data-confirm-msg="Déverrouiller le registre du {{ date_fr }} ?"
-            onclick="return confirm(this.dataset.confirmMsg);">
+            data-confirmer="Déverrouiller le registre du {{ date_fr }} ?" data-confirmer-ok="Déverrouiller">
       <i class="bi bi-unlock-fill"></i> Déverrouiller
     </button>
     {% endwith %}
@@ -505,16 +504,18 @@ function togglePresent(empId, isPresent) {
     });
 
     if (incomplets.length) {
-      var poursuivre = confirm(
+      e.preventDefault();
+      var bouton = e.submitter;
+      confirmer(
         'Créneaux non pointés pour : ' + incomplets.join(', ') + '.\n\n' +
         'Continuer verrouillera définitivement le registre de cette journée ' +
-        '(plus aucune modification possible ensuite). Continuer ?'
+        '(plus aucune modification possible ensuite). Continuer ?',
+        function () {
+          confirmField.value = '1';
+          form.requestSubmit(bouton && bouton.form === form ? bouton : undefined);
+        },
+        { danger: true, ok: 'Continuer' }
       );
-      if (!poursuivre) {
-        e.preventDefault();
-        return;
-      }
-      confirmField.value = '1';
     }
   });
 })();

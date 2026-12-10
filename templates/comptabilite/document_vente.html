@@ -25,7 +25,7 @@
       <button type="button" class="cpt-btn" onclick="window.print()"><i class="bi bi-printer"></i> Imprimer</button>
       {% if doc.statut == 'a_comptabiliser' and peut_comptabiliser %}
       <form method="post" action="{% url 'comptabilite:comptabiliser_ventes' %}"
-            onsubmit="return confirm('Comptabiliser les ventes de la journée {{ doc.caisse.nom|escapejs }} du {{ doc.date|date:"d/m/Y" }}{% if autres_sessions %} (avec {{ autres_sessions|join:", " }}){% endif %} ? Les écritures seront validées.');">
+            data-confirmer="Comptabiliser les ventes de la journée {{ doc.caisse.nom }} du {{ doc.date|date:"d/m/Y" }}{% if autres_sessions %} (avec {{ autres_sessions|join:", " }}){% endif %} ? Les écritures seront validées." data-confirmer-titre="Comptabiliser les ventes" data-confirmer-ok="Comptabiliser">
         {% csrf_token %}
         <input type="hidden" name="sessions" value="{{ doc.session.pk }}">
         <input type="hidden" name="next" value="{{ request.get_full_path }}">

@@ -62,7 +62,7 @@
             {% endif %}
             {% if p_delete in perms %}
             <form method="post" action="{% url 'rh_config_delete' slug item.pk %}"
-                  onsubmit="return confirm('Supprimer « {{ item.nom }} » ?\nCette action est irréversible.')" style="display:inline;">
+                  data-confirmer="Supprimer « {{ item.nom }} » ?&#10;Cette action est irréversible." data-confirmer-danger data-confirmer-ok="Supprimer" style="display:inline;">
               {% csrf_token %}
               <button type="submit" class="rh-row-btn danger" title="Supprimer">
                 <i class="bi bi-trash"></i>

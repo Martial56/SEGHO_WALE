@@ -254,7 +254,7 @@
 
         {% if peut_annuler and proc.statut != 'termine' and proc.statut != 'annule' %}
           <form method="post" action="{% url 'soins:procedure_annuler' proc.pk %}" style="display:inline;"
-            onsubmit="return confirm('Annuler cette procédure ?')">
+            data-confirmer="Annuler cette procédure ?" data-confirmer-danger>
             {% csrf_token %}
             <button type="submit" class="det-btn det-btn-cancel">
               <i class="bi bi-x-lg"></i> Annuler

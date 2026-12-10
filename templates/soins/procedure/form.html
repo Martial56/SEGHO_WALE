@@ -325,7 +325,7 @@ html[data-theme="dark"] .proc-annule-badge  { background: rgba(220,38,38,.15); b
         {% endif %}
         {% if not is_new and current_statut != 'termine' and current_statut != 'annule' and perms.soins.change_proceduresoin %}
           <button type="submit" name="action" value="annuler" class="ab-btn ab-btn-cancel"
-            onclick="return confirm('Annuler cette procédure ?')">
+            data-confirmer="Annuler cette procédure ?" data-confirmer-danger>
             <i class="bi bi-x-lg"></i> Annuler
           </button>
         {% endif %}

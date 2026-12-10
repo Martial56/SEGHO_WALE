@@ -67,7 +67,7 @@
   </div>
 
   {% if peut_cloturer and verif and not verif.bloquants %}
-  <form method="post" class="cpt-card" onsubmit="return confirm('Clôturer l\'exercice {{ exercice }} ? Plus aucune écriture ne pourra y être passée.');">
+  <form method="post" class="cpt-card" data-confirmer="Clôturer l'exercice {{ exercice }} ? Plus aucune écriture ne pourra y être passée.">
     {% csrf_token %}<input type="hidden" name="action" value="cloturer">
     <h2>3. Clôture</h2>
     <div class="cpt-note" style="margin-bottom:10px;">Le résultat est arrêté ; les soldes des comptes de bilan (classes 1 à 5) passent en à-nouveaux au {{ exercice.date_fin|date:"d/m/Y" }} + 1 jour, le résultat sur 131 (excédent) ou 139 (déficit). Son affectation (réserves, report à nouveau) se fait ensuite par une opération diverse, après décision de l'assemblée.</div>
@@ -84,7 +84,7 @@
       <td>{{ e.date|date:"d/m/Y" }}</td><td>{{ e.reference }}</td><td>{{ e.libelle }}</td></tr>{% endfor %}</tbody></table>
     {% else %}<div class="cpt-vide">Aucun à-nouveau pour ce centre.</div>{% endif %}
     {% if peut_cloturer %}
-    <form method="post" style="margin-top:12px;" onsubmit="return confirm('Rouvrir l\'exercice {{ exercice }} ? Ses à-nouveaux seront retirés et la clôture sera à refaire.');">
+    <form method="post" style="margin-top:12px;" data-confirmer="Rouvrir l'exercice {{ exercice }} ? Ses à-nouveaux seront retirés et la clôture sera à refaire." data-confirmer-danger>
       {% csrf_token %}<input type="hidden" name="action" value="rouvrir">
       <button class="cpt-btn danger">Rouvrir l'exercice</button>
       <span class="cpt-note">Pour une correction tardive : seul le dernier exercice clos se rouvre.</span>

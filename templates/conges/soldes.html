@@ -74,7 +74,7 @@ html[data-theme="dark"] .sg-pag a, html[data-theme="dark"] .sg-pag span { backgr
     {% if perms.employer.change_soldeconge %}
     <!-- Recalculer -->
     <form method="post" action="{% url 'conge_solde_recalc' %}" style="display:inline;"
-          onsubmit="if(!confirm('Recalculer tous les soldes pour {{ year }} ?')) return false; showPageLoader('Calcul en cours ...'); return true;">
+          data-confirmer="Recalculer tous les soldes pour {{ year }} ?" onsubmit="showPageLoader('Calcul en cours ...'); return true;">
       {% csrf_token %}
       <input type="hidden" name="year" value="{{ year }}">
       <button type="submit" class="btn-cg-outline">
@@ -86,7 +86,7 @@ html[data-theme="dark"] .sg-pag a, html[data-theme="dark"] .sg-pag span { backgr
       {% csrf_token %}
       <input type="hidden" name="year" value="{{ year }}">
       <button type="submit" class="btn-cg-outline"
-              onclick="return confirm('Reporter les soldes non utilisés de {{ year }} vers {{ year|add:1 }} (max 15 jours/employé selon Art. 25.10 CODI) ?')">
+              data-confirmer="Reporter les soldes non utilisés de {{ year }} vers {{ year|add:1 }} (max 15 jours/employé selon Art. 25.10 CODI) ?">
         <i class="bi bi-arrow-right-square"></i> Reporter vers {{ year|add:1 }}
       </button>
     </form>

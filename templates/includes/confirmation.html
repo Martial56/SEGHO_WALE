@@ -1,0 +1,114 @@
+{% comment %}Fenêtre de confirmation de l'application, à la place des confirm() et
+alert() du navigateur. Incluse une fois dans base.html.
+
+Usage : data-confirmer="Question ?" sur un bouton, un lien ou un formulaire.
+En JavaScript : confirmer('Question ?', function () { ...si confirmé... }, options).
+window.alert est remplacé par la même fenêtre, avec un seul bouton « OK ».
+Options : data-confirmer-titre, data-confirmer-ok (libellé du bouton),
+data-confirmer-danger (bouton rouge, pour une suppression ou une annulation).
+Le geste n'aboutit qu'après « Confirmer » ; Échap ou « Annuler » l'abandonne.
+{% endcomment %}
+<style>
+.cf-fond { position: fixed; inset: 0; z-index: 10050; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(10, 20, 30, .45); }
+.cf-fond.ouvert { display: flex; animation: cf-fondu .12s ease-out; }
+.cf-boite { width: 100%; max-width: 440px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.25); padding: 20px 22px 16px; animation: cf-monte .16s ease-out; }
+.cf-tete { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 800; margin-bottom: 8px; }
+.cf-tete i { font-size: 20px; color: var(--teal-600); }
+.cf-boite.danger .cf-tete i { color: #c0392b; }
+.cf-texte { font-size: 13.5px; line-height: 1.5; color: var(--text); white-space: pre-line; }
+.cf-pied { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.cf-pied button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 7px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.cf-pied button:hover { border-color: var(--teal-500); }
+.cf-pied .cf-ok { background: var(--teal-600); border-color: var(--teal-600); color: #fff; }
+.cf-pied .cf-ok:hover { background: var(--teal-700); }
+.cf-boite.danger .cf-ok { background: #c0392b; border-color: #c0392b; }
+.cf-boite.danger .cf-ok:hover { background: #a93226; }
+@keyframes cf-fondu { from { opacity: 0; } }
+@keyframes cf-monte { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@media print { .cf-fond { display: none !important; } }
+</style>
+<div class="cf-fond" id="cf-fond" role="dialog" aria-modal="true" aria-labelledby="cf-titre" aria-describedby="cf-texte">
+  <div class="cf-boite" id="cf-boite">
+    <div class="cf-tete"><i class="bi bi-question-circle-fill" id="cf-icone"></i><span id="cf-titre">Confirmation</span></div>
+    <div class="cf-texte" id="cf-texte"></div>
+    <div class="cf-pied">
+      <button type="button" class="cf-annuler" id="cf-annuler">Revenir</button>
+      <button type="button" class="cf-ok" id="cf-ok">Confirmer</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var fond = document.getElementById('cf-fond'), boite = document.getElementById('cf-boite');
+  var titre = document.getElementById('cf-titre'), texte = document.getElementById('cf-texte');
+  var icone = document.getElementById('cf-icone'), ok = document.getElementById('cf-ok'), annuler = document.getElementById('cf-annuler');
+  var suite = null, siAnnule = null, retour = null;
+
+  // Ferme la fenêtre ; sans confirmation, lance options.siAnnule s'il y en a un.
+  function fermer(confirme) {
+    var f = confirme ? suite : siAnnule;
+    fond.classList.remove('ouvert'); suite = siAnnule = null;
+    if (retour) retour.focus(); retour = null;
+    if (f) f();
+  }
+
+  // Ouvre la fenêtre ; `apres` s'exécute seulement si l'on confirme.
+  window.confirmer = function (message, apres, options) {
+    options = options || {};
+    var danger = !!options.danger, info = !!options.info;
+    titre.textContent = options.titre || (danger ? 'Attention' : info ? 'Information' : 'Confirmation');
+    texte.textContent = message == null ? '' : String(message);
+    ok.textContent = options.ok || (info ? 'OK' : 'Confirmer');
+    annuler.hidden = info;
+    boite.classList.toggle('danger', danger);
+    icone.className = 'bi ' + (danger ? 'bi-exclamation-triangle-fill' : info ? 'bi-info-circle-fill' : 'bi-question-circle-fill');
+    suite = apres; siAnnule = options.siAnnule || null; retour = document.activeElement;
+    fond.classList.add('ouvert');
+    ok.focus();
+  };
+  // Les messages d'information (alert) s'affichent dans la même fenêtre.
+  window.alert = function (message) { confirmer(message, null, { info: true }); };
+  function options(el) {
+    return { titre: el.dataset.confirmerTitre, ok: el.dataset.confirmerOk, danger: el.hasAttribute('data-confirmer-danger') };
+  }
+
+  ok.addEventListener('click', function () { fermer(true); });
+  annuler.addEventListener('click', function () { fermer(false); });
+  fond.addEventListener('click', function (e) { if (e.target === fond) fermer(false); });
+  document.addEventListener('keydown', function (e) {
+    if (!fond.classList.contains('ouvert')) return;
+    if (e.key === 'Escape') { e.preventDefault(); fermer(false); }
+    else if (e.key === 'Tab') {            // le focus reste dans la fenêtre
+      e.preventDefault();
+      if (!annuler.hidden) (document.activeElement === ok ? annuler : ok).focus();
+    }
+  });
+
+  // Bouton ou lien portant data-confirmer.
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-confirmer]');
+    if (!el || el.tagName === 'FORM' || el.dataset.confirme === '1') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    // Confirmé : on rejoue le clic, avec son onclick et le name/value du bouton.
+    confirmer(el.dataset.confirmer, function () {
+      el.dataset.confirme = '1';
+      try { el.click(); } finally { delete el.dataset.confirme; }
+    }, options(el));
+  }, true);
+
+  // Formulaire portant data-confirmer : confirmé à l'envoi.
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form.matches || !form.matches('form[data-confirmer]') || form.dataset.confirme === '1') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();        // ni son onsubmit ni le chargeur avant la réponse
+    var bouton = e.submitter;
+    confirmer(form.dataset.confirmer, function () {
+      form.dataset.confirme = '1';
+      form.requestSubmit(bouton && bouton.form === form ? bouton : undefined);
+      delete form.dataset.confirme;
+    }, options(form));
+  }, true);
+})();
+</script>

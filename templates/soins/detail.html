@@ -331,7 +331,7 @@
         {% endif %}
         {% if peut_annuler %}
         <form method="post" action="{% url 'soins:annuler' soin.pk %}" style="display:inline;"
-              onsubmit="return confirm('Annuler ce soin ? Ses lignes encore ouvertes seront annulées.');">
+              data-confirmer="Annuler ce soin ? Ses lignes encore ouvertes seront annulées." data-confirmer-danger>
           {% csrf_token %}
           <button type="submit" class="det-btn det-btn-delete">
             <i class="bi bi-x-circle"></i> Annuler le soin

@@ -91,7 +91,7 @@
           {% endif %}
           {% if peut_gerer_stock and perms.stock.delete_categoriestock %}
           <form method="post" action="{% url 'stock_categorie_delete' cat.pk %}" style="display:inline;"
-            onsubmit="return confirm('Supprimer la catégorie « {{ cat.nom }} » ?');">
+            data-confirmer="Supprimer la catégorie « {{ cat.nom }} » ?" data-confirmer-danger data-confirmer-ok="Supprimer">
             {% csrf_token %}
             <button type="submit" class="o-ctrl-btn" title="Supprimer" style="color:var(--rose-btn);">
               <i class="bi bi-trash"></i>

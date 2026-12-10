@@ -111,7 +111,7 @@
           {% endif %}
           {% if perms.conges.delete_typeconge %}
           <form method="post" action="{% url 'conge_type_delete' t.pk %}" style="display:inline;"
-            onsubmit="return confirm('Supprimer le type « {{ t.nom }} » ?');">
+            data-confirmer="Supprimer le type « {{ t.nom }} » ?" data-confirmer-danger data-confirmer-ok="Supprimer">
             {% csrf_token %}
             <button type="submit" class="o-ctrl-btn" title="Supprimer" style="color:var(--rose-btn);">
               <i class="bi bi-trash"></i>

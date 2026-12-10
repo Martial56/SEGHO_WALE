@@ -48,7 +48,7 @@ button.cj-cell { cursor: pointer; }
       <select name="mois" class="cpt-input" style="font-size:13px;padding:6px 8px;">
         {% for m in mois_passes %}<option value="{{ m|date:'Y-m-d' }}" {% if forloop.revcounter == 2 %}selected{% endif %}>{{ m|date:"F Y" }}</option>{% endfor %}
       </select></div>
-    <button class="cpt-btn primaire" onclick="return confirm('Clôturer tous les journaux jusqu\'à ce mois ? Les mois avec des brouillons resteront ouverts.')"><i class="bi bi-lock"></i> Clôturer</button>
+    <button class="cpt-btn primaire" data-confirmer="Clôturer tous les journaux jusqu'à ce mois ? Les mois avec des brouillons resteront ouverts." data-confirmer-ok="Clôturer"><i class="bi bi-lock"></i> Clôturer</button>
   </form>
   {% endif %}
 
@@ -65,7 +65,7 @@ button.cj-cell { cursor: pointer; }
           <td>
             {% if c.cloture %}
               {% if peut_cloturer %}<button type="submit" class="cj-cell close" title="Clôturé le {{ c.cloture.cloturee_le|date:'d/m/Y' }}{% if c.cloture.cloturee_par %} par {{ c.cloture.cloturee_par.get_full_name|default:c.cloture.cloturee_par.username }}{% endif %} — cliquer pour rouvrir"
-                onclick="if(!confirm('Rouvrir {{ j.code }} pour {{ c.mois|date:'m/Y' }} ?'))return false;var f=this.form;f.journal.value='{{ j.pk }}';f.mois.value='{{ c.mois|date:'Y-m-d' }}';f.elements['action'].value='rouvrir';">
+                data-confirmer="Rouvrir {{ j.code }} pour {{ c.mois|date:'m/Y' }} ?" data-confirmer-danger data-confirmer-ok="Rouvrir" onclick="var f=this.form;f.journal.value='{{ j.pk }}';f.mois.value='{{ c.mois|date:'Y-m-d' }}';f.elements['action'].value='rouvrir';">
               {% else %}<span class="cj-cell close" title="Clôturé le {{ c.cloture.cloturee_le|date:'d/m/Y' }}">{% endif %}
                 <span class="i">🔒</span>{{ c.ecritures }}
               {% if peut_cloturer %}</button>{% else %}</span>{% endif %}

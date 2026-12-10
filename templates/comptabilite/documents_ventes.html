@@ -38,7 +38,7 @@
   </form>
 
   <form method="post" action="{% url 'comptabilite:comptabiliser_ventes' %}" id="dv-form"
-        onsubmit="return confirm('Comptabiliser les documents cochés ? Chacun emporte toutes les sessions de sa journée de caisse, et les écritures sont validées (numéro définitif).');">
+        data-confirmer="Comptabiliser les documents cochés ? Chacun emporte toutes les sessions de sa journée de caisse, et les écritures sont validées (numéro définitif)." data-confirmer-titre="Comptabiliser les ventes" data-confirmer-ok="Comptabiliser">
   {% csrf_token %}
   <input type="hidden" name="next" value="{{ request.get_full_path }}">
   {% if peut_comptabiliser %}
