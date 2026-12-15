@@ -39,9 +39,10 @@
         {% for e in exercices %}<option value="{{ e.pk }}" {% if exercice and e.pk == exercice.pk %}selected{% endif %}>{{ e.libelle }}{% if e.statut == 'cloture' %} (clos){% endif %}</option>{% endfor %}
       </select></div>
     <div class="cpt-field"><label>Journal</label>
-      <select name="journal" class="cpt-input" onchange="this.form.submit()"><option value="">Tous</option>
-        {% for j in journaux %}<option value="{{ j.code }}" {% if j.code == code %}selected{% endif %}>{{ j.code }} — {{ j.libelle }}</option>{% endfor %}
-      </select></div>
+      <input name="journal" id="sj-journal" class="cpt-input" list="sj-liste-journaux" autocomplete="off"
+             value="{{ code }}" placeholder="Tous — tapez un code ou un intitulé" style="width:260px;"
+             title="Tapez pour filtrer la liste ; choisissez un journal pour n'afficher que lui">
+      <datalist id="sj-liste-journaux">{% for j in journaux %}<option value="{{ j.code }}">{{ j.libelle }}</option>{% endfor %}</datalist></div>
     <div class="cpt-field"><label>État</label>
       <select name="etat" class="cpt-input" onchange="this.form.submit()"><option value="">Tous</option>
         {% for cle, libelle in filtres %}<option value="{{ cle }}" {% if cle == filtre %}selected{% endif %}>{{ libelle }}</option>{% endfor %}
@@ -57,6 +58,7 @@
       <tbody>
         {% for l in lignes %}
         <tr class="lien{% ifchanged l.journal.pk %}{% if not forloop.first %} nouveau-journal{% endif %}{% endifchanged %}{% if l.mois == mois_courant %} courant{% endif %}{% if l.futur and not l.ecritures %} futur{% endif %}"
+            data-code="{{ l.journal.code }}" data-libelle="{{ l.journal.libelle }}"
             onclick="location.href='{% url 'comptabilite:journal_mois' l.journal.pk l.mois.year l.mois.month %}'"
             title="{{ l.etat_libelle }}">
           <td><span class="sj-pos">
@@ -76,11 +78,95 @@
     <p class="cpt-note" style="margin-top:10px;">
       <i class="bi bi-journal-text" style="color:var(--teal-600);"></i><i class="bi bi-pencil" style="color:var(--teal-600);"></i> mouvementé, ouvert ·
       <i class="bi bi-journal-text" style="color:#d97706;"></i> brouillons à valider ·
-      <i class="bi bi-lock-fill"></i> clôturé · sans icône : aucune écriture. {{ lignes|length }} période{{ lignes|length|pluralize }}.
+      <i class="bi bi-lock-fill"></i> clôturé · sans icône : aucune écriture. <span id="sj-compte">{{ lignes|length }} période{{ lignes|length|pluralize }}</span>.
     </p>
+    <div class="cpt-vide" id="sj-aucun" hidden>Aucun journal ne correspond à la saisie.</div>
     {% else %}
     <div class="cpt-vide">Aucun journal pour ces critères.</div>
     {% endif %}
   </div>
 </div>
+<script>
+(function () {
+  // Champ « Journal » saisissable : chaque frappe filtre aussitôt les lignes
+  // affichées (code qui commence par la saisie, ou intitulé qui la contient).
+  // Un journal choisi dans la liste, ou tapé en entier, recharge la page
+  // filtrée sur lui ; un champ vidé revient à tous les journaux.
+  var champ = document.getElementById('sj-journal');
+  if (!champ) return;
+  var form = champ.form;
+  var codeServeur = '{{ code|escapejs }}';
+  var codes = Array.prototype.map.call(
+    document.querySelectorAll('#sj-liste-journaux option'), function (o) { return o.value; });
+  var lignes = document.querySelectorAll('.sj-table tbody tr');
+  var compte = document.getElementById('sj-compte');
+  var aucun = document.getElementById('sj-aucun');
+
+  function codeExact(texte) {
+    var t = texte.trim().toUpperCase();
+    for (var i = 0; i < codes.length; i++) if (codes[i].toUpperCase() === t) return codes[i];
+    return null;
+  }
+
+  function filtrer() {
+    var q = champ.value.trim().toLowerCase(), n = 0;
+    lignes.forEach(function (tr) {
+      var ok = !q || tr.dataset.code.toLowerCase().indexOf(q) === 0
+                  || tr.dataset.libelle.toLowerCase().indexOf(q) !== -1;
+      tr.hidden = !ok;
+      if (ok) n++;
+    });
+    if (compte) compte.textContent = n + ' période' + (n > 1 ? 's' : '');
+    if (aucun) aucun.hidden = n > 0 || !lignes.length;
+  }
+
+  // Le journal à envoyer au serveur : un code exact, ou le seul journal
+  // qui corresponde à la saisie ; sinon rien (null = ne pas recharger).
+  function resoudre() {
+    var t = champ.value.trim();
+    if (!t) return '';
+    var exact = codeExact(t);
+    if (exact) return exact;
+    var q = t.toLowerCase(), trouves = [];
+    document.querySelectorAll('#sj-liste-journaux option').forEach(function (o) {
+      if (o.value.toLowerCase().indexOf(q) === 0 || o.textContent.toLowerCase().indexOf(q) !== -1)
+        trouves.push(o.value);
+    });
+    return trouves.length === 1 ? trouves[0] : null;
+  }
+
+  // Vrai si le code est le début d'un autre (RAN / RAN.) : on attend alors
+  // Entrée ou la sortie du champ avant de recharger.
+  function prefixeDunAutre(code) {
+    return codes.some(function (c) { return c !== code && c.indexOf(code) === 0; });
+  }
+
+  champ.addEventListener('input', function () {
+    filtrer();
+    // Choix dans la liste déroulante, ou code complet sans ambiguïté : on recharge.
+    var exact = codeExact(champ.value);
+    if (exact && exact !== codeServeur && !prefixeDunAutre(exact)) { champ.value = exact; form.submit(); }
+  });
+  champ.addEventListener('change', function () {
+    var code = resoudre();
+    if (code !== null && code !== codeServeur) { champ.value = code; form.submit(); }
+  });
+  form.addEventListener('submit', function (e) {
+    var code = resoudre();
+    if (code === null) {
+      // Entrée sur une saisie ambiguë : le filtre à l'écran suffit.
+      if (document.activeElement === champ) { e.preventDefault(); return; }
+      code = '';   // changement d'exercice ou d'état : tous les journaux
+    }
+    champ.value = code;
+  });
+  // Les listes Exercice et État passent par l'événement submit ci-dessus.
+  form.querySelectorAll('select').forEach(function (s) {
+    s.onchange = function () { form.requestSubmit(); };
+  });
+  champ.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { champ.value = ''; filtrer(); if (codeServeur) form.submit(); }
+  });
+})();
+</script>
 {% endblock %}
