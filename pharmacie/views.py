@@ -1879,7 +1879,7 @@ def pharmacie_inventaire_feuille_comptage_excel(request, pharmacie):
          float(sp.quantite), sp.produit.unite_mesure.nom if sp.produit.unite_mesure else '', '', '']
         for sp in stock_items
     ]
-    return _export_file('xlsx', f'feuille_comptage_pharmacie_{pharmacie}', _PH_FEUILLE_COMPTAGE_HDR, rows, None)
+    return _export_file('xlsx', f'feuille_comptage_pharmacie_{pharmacie}', _PH_FEUILLE_COMPTAGE_HDR, rows, None, borders=True)
 
 
 @login_required(login_url='login')

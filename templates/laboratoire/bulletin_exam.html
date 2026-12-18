@@ -190,11 +190,13 @@
     text-align: center; min-width: 200px;
   }
   .bul-signature-box .sig-label {
-    font-size: 10px; color: #6b7280; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 36px;
+    font-size: 10px; color: #6b7280; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px;
+  }
+  .bul-signature-box .sig-nom {
+    font-size: 11px; font-weight: 700; color: #1f2937; min-height: 15px;
   }
   .bul-signature-box .sig-line {
-    border-top: 1px solid #d1d5db; padding-top: 4px;
-    font-size: 10.5px; font-weight: 600; color: #374151;
+    margin-top: 40px; border-top: 1px solid #d1d5db;
   }
 
   /* ── Print ── */
@@ -363,11 +365,12 @@
   <div class="bul-signature">
     <div class="bul-signature-box">
       <div class="sig-label">Signature du médecin prescripteur</div>
-      <div class="sig-line">
+      <div class="sig-nom">
         {% if demande.medecin_prescripteur %}
           {{ demande.medecin_prescripteur.titre }} {{ demande.medecin_prescripteur.prenoms }} {{ demande.medecin_prescripteur.nom }}
         {% endif %}
       </div>
+      <div class="sig-line"></div>
     </div>
   </div>
 

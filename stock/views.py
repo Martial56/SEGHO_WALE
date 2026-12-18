@@ -1112,7 +1112,7 @@ def inventaire_feuille_comptage_excel(request):
             float(p.stock_actuel), p.unite_mesure.nom if p.unite_mesure else '',
             '', '', '', '',
         ])
-    return _export_file('xlsx', 'feuille_comptage_inventaire', _FEUILLE_COMPTAGE_HDR, rows, None)
+    return _export_file('xlsx', 'feuille_comptage_inventaire', _FEUILLE_COMPTAGE_HDR, rows, None, borders=True)
 
 
 @login_required(login_url='login')

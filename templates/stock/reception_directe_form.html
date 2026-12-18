@@ -9,6 +9,10 @@
 .rec-input:focus { border-bottom-color:var(--st-500); }
 .rec-text { width:100%; border:none; border-bottom:1.5px solid rgba(0,0,0,.15); background:transparent; padding:5px 4px; font-size:12px; font-family:inherit; color:var(--st-text); outline:none; transition:border-color .15s; }
 .rec-text:focus { border-bottom-color:var(--st-500); }
+.st-search { display:flex; align-items:center; border-bottom:1.5px solid rgba(0,0,0,.18); padding:5px 6px; background:transparent; min-width:260px; transition:border-color .15s; }
+.st-search:focus-within { border-bottom-color:var(--st-500); }
+.st-search input { border:none; background:transparent; font-size:13px; color:var(--st-text); outline:none; width:100%; font-family:inherit; }
+.st-search i { color:var(--st-muted); font-size:14px; margin-right:6px; }
 .rec-qte-unite { font-family: var(--font-mono); font-size:13px; font-weight:700; color:var(--accent-text-soft); }
 </style>{% endblock %}
 
@@ -54,7 +58,13 @@
 <div style="margin-top:16px;margin-left:-32px;margin-right:-32px;background:var(--st-surface);box-shadow:0 2px 12px rgba(var(--st-700-rgb),.08);overflow:hidden;">
   <div style="padding:12px 20px;border-bottom:1px solid var(--st-border);display:flex;align-items:center;justify-content:space-between;">
     <div class="st-card-title"><i class="bi bi-box-arrow-in-down" style="color:var(--accent-text-soft);"></i> Saisie de la réception</div>
-    <span style="font-size:11.5px;color:var(--st-muted);">Laissez vide pour exclure un produit</span>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <span style="font-size:11.5px;color:var(--st-muted);">Laissez vide pour exclure un produit</span>
+      <div class="st-search">
+        <i class="bi bi-search"></i>
+        <input type="text" id="rec-search" placeholder="Code, produit, n° de lot ou péremption…" autocomplete="off">
+      </div>
+    </div>
   </div>
   <table class="st-table">
     <thead>
@@ -71,7 +81,7 @@
     <tbody>
     {% regroup produits by type as produits_par_type %}
     {% for groupe in produits_par_type %}
-    <tr><td colspan="7" style="padding:0;">
+    <tr class="rec-group-row"><td colspan="7" style="padding:0;">
       <div class="rec-section">
         {% if groupe.grouper == 'medicament' %}<i class="bi bi-capsule-pill"></i> Médicaments
         {% elif groupe.grouper == 'consommable' %}<i class="bi bi-bandaid"></i> Consommables médicaux
@@ -80,7 +90,7 @@
       </div>
     </td></tr>
     {% for p in groupe.list %}
-    <tr>
+    <tr class="rec-row">
       <td style="font-family: var(--font-mono);font-size:11px;color:var(--accent-text-soft);">{{ p.code }}</td>
       <td>
         <div style="font-weight:600;">{{ p.nom }}</div>
@@ -115,6 +125,10 @@
       Aucun produit actif dans le stock central.
     </td></tr>
     {% endif %}
+    <tr id="rec-no-result" style="display:none;"><td colspan="7" style="text-align:center;padding:32px;color:var(--st-muted);">
+      <i class="bi bi-search" style="font-size:22px;display:block;margin-bottom:8px;opacity:.4;"></i>
+      Aucun produit ne correspond à la recherche.
+    </td></tr>
     </tbody>
   </table>
 </div>
@@ -153,6 +167,74 @@
   document.querySelectorAll(".qte-recue-input, .conditionnement-input").forEach(function (input) {
     input.addEventListener("input", function () { majQteUnite(this.dataset.pk); });
   });
+
+  /* Filtre automatique du tableau : code, produit (nom + DCI), n° de lot et
+     date de péremption saisis. Les lignes masquées restent dans le formulaire,
+     leurs saisies sont donc bien envoyées à la validation. */
+  function normaliser(s) {
+    return (s || "").toString().toLowerCase()
+      .normalize("NFD").replace(/[̀-ͯ]/g, "");
+  }
+
+  function texteLigne(row) {
+    var cells = row.cells;
+    var lot = row.querySelector('input[name^="lot_"]');
+    var per = row.querySelector('input[name^="peremption_"]');
+    var dateIso = per ? per.value : "";           // aaaa-mm-jj
+    var dateFr = "";
+    if (dateIso) {
+      var p = dateIso.split("-");
+      dateFr = p[2] + "/" + p[1] + "/" + p[0];    // jj/mm/aaaa
+    }
+    return normaliser([
+      cells[0].textContent, cells[1].textContent,
+      lot ? lot.value : "", dateIso, dateFr
+    ].join(" "));
+  }
+
+  var recherche = document.getElementById("rec-search");
+  var tbody = document.querySelector("#rec-form .st-table tbody");
+  var noResult = document.getElementById("rec-no-result");
+
+  function filtrer() {
+    var termes = normaliser(recherche.value).split(/\s+/).filter(Boolean);
+    var total = 0;
+    var groupeRow = null, groupeVisible = 0;
+
+    function fermerGroupe() {
+      if (groupeRow) { groupeRow.style.display = groupeVisible ? "" : "none"; }
+    }
+
+    Array.prototype.forEach.call(tbody.rows, function (row) {
+      if (row.classList.contains("rec-group-row")) {
+        fermerGroupe();
+        groupeRow = row; groupeVisible = 0;
+      } else if (row.classList.contains("rec-row")) {
+        var txt = texteLigne(row);
+        var ok = termes.every(function (t) { return txt.indexOf(t) !== -1; });
+        row.style.display = ok ? "" : "none";
+        if (ok) { groupeVisible++; total++; }
+      }
+    });
+    fermerGroupe();
+    if (noResult) {
+      noResult.style.display = (termes.length && !total) ? "" : "none";
+    }
+  }
+
+  if (recherche && tbody) {
+    recherche.addEventListener("input", filtrer);
+    // Entrée dans la recherche ne doit pas valider la réception
+    recherche.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); }
+    });
+    // Le lot et la péremption sont saisis dans le tableau : refiltrer quand ils changent
+    tbody.addEventListener("change", function (e) {
+      if (recherche.value && e.target.matches('input[name^="lot_"], input[name^="peremption_"]')) {
+        filtrer();
+      }
+    });
+  }
 }());
 </script>
 {% endblock %}

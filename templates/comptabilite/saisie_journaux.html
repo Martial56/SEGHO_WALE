@@ -18,6 +18,31 @@
 .sj-pos .mouvemente { color: var(--teal-600); }
 .sj-pos .brouillon { color: #d97706; }
 .sj-pos .cloture { color: var(--text-muted); }
+/* Liste des journaux sous le champ, comme le champ patient du rendez-vous. */
+.sj-ac { position: relative; }
+.sj-ac-liste {
+  display: none; position: absolute; top: calc(100% + 2px); left: 0; right: 0;
+  background: var(--surface, #fff); border: 1px solid var(--border, rgba(0,0,0,.13));
+  border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.10);
+  z-index: 300; max-height: 280px; overflow-y: auto;
+}
+.sj-ac-liste.ouverte { display: block; }
+.sj-ac-item {
+  padding: 7px 12px; font-size: 13px; cursor: pointer; line-height: 1.35;
+  border-bottom: 1px solid rgba(0,0,0,.05); display: flex; gap: 10px; align-items: baseline;
+}
+.sj-ac-item:last-child { border-bottom: none; }
+.sj-ac-item:hover, .sj-ac-item.focus { background: var(--teal-50); }
+.sj-ac-item .c { font-family: var(--font-mono, monospace); font-weight: 700; min-width: 62px; white-space: nowrap; }
+.sj-ac-item .l { color: var(--text-muted); }
+.sj-ac-item.tous .l { font-style: italic; }
+.sj-ac-item mark { font-weight: 700; color: var(--accent-text-soft); background: rgba(var(--teal-500-rgb), .18); border-radius: 2px; }
+.sj-ac-vide { padding: 10px 14px; font-size: 12px; color: var(--text-faint, rgba(0,0,0,.35)); font-style: italic; }
+html[data-theme="dark"] .sj-ac-liste { box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+html[data-theme="dark"] .sj-ac-item { border-bottom-color: var(--border); }
+html[data-theme="dark"] .sj-ac-item:hover,
+html[data-theme="dark"] .sj-ac-item.focus { background: rgba(var(--teal-500-rgb), .18); }
+html[data-theme="dark"] .sj-ac-item mark { color: var(--teal-300); background: rgba(var(--teal-500-rgb), .32); }
 </style>
 {% endblock %}
 
@@ -39,10 +64,14 @@
         {% for e in exercices %}<option value="{{ e.pk }}" {% if exercice and e.pk == exercice.pk %}selected{% endif %}>{{ e.libelle }}{% if e.statut == 'cloture' %} (clos){% endif %}</option>{% endfor %}
       </select></div>
     <div class="cpt-field"><label>Journal</label>
-      <input name="journal" id="sj-journal" class="cpt-input" list="sj-liste-journaux" autocomplete="off"
-             value="{{ code }}" placeholder="Tous — tapez un code ou un intitulé" style="width:260px;"
-             title="Tapez pour filtrer la liste ; choisissez un journal pour n'afficher que lui">
-      <datalist id="sj-liste-journaux">{% for j in journaux %}<option value="{{ j.code }}">{{ j.libelle }}</option>{% endfor %}</datalist></div>
+      <div class="sj-ac">
+        <input name="journal" id="sj-journal" class="cpt-input" autocomplete="off"
+               value="{{ code }}" placeholder="Tous — tapez un code ou un intitulé" style="width:300px;"
+               title="Tapez pour filtrer la liste ; choisissez un journal pour n'afficher que lui"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sj-ac-liste">
+        <div class="sj-ac-liste" id="sj-ac-liste" role="listbox"></div>
+      </div>
+      <ul id="sj-liste-journaux" hidden>{% for j in journaux %}<li data-code="{{ j.code }}">{{ j.libelle }}</li>{% endfor %}</ul></div>
     <div class="cpt-field"><label>État</label>
       <select name="etat" class="cpt-input" onchange="this.form.submit()"><option value="">Tous</option>
         {% for cle, libelle in filtres %}<option value="{{ cle }}" {% if cle == filtre %}selected{% endif %}>{{ libelle }}</option>{% endfor %}
@@ -96,8 +125,12 @@
   if (!champ) return;
   var form = champ.form;
   var codeServeur = '{{ code|escapejs }}';
-  var codes = Array.prototype.map.call(
-    document.querySelectorAll('#sj-liste-journaux option'), function (o) { return o.value; });
+  var journaux = Array.prototype.map.call(
+    document.querySelectorAll('#sj-liste-journaux li'),
+    function (li) { return { code: li.dataset.code, libelle: li.textContent }; });
+  var codes = journaux.map(function (j) { return j.code; });
+  var liste = document.getElementById('sj-ac-liste');
+  var focus = -1;   // élément surligné au clavier dans la liste
   var lignes = document.querySelectorAll('.sj-table tbody tr');
   var compte = document.getElementById('sj-compte');
   var aucun = document.getElementById('sj-aucun');
@@ -120,6 +153,10 @@
     if (aucun) aucun.hidden = n > 0 || !lignes.length;
   }
 
+  function correspond(j, q) {
+    return !q || j.code.toLowerCase().indexOf(q) === 0 || j.libelle.toLowerCase().indexOf(q) !== -1;
+  }
+
   // Le journal à envoyer au serveur : un code exact, ou le seul journal
   // qui corresponde à la saisie ; sinon rien (null = ne pas recharger).
   function resoudre() {
@@ -127,13 +164,64 @@
     if (!t) return '';
     var exact = codeExact(t);
     if (exact) return exact;
-    var q = t.toLowerCase(), trouves = [];
-    document.querySelectorAll('#sj-liste-journaux option').forEach(function (o) {
-      if (o.value.toLowerCase().indexOf(q) === 0 || o.textContent.toLowerCase().indexOf(q) !== -1)
-        trouves.push(o.value);
-    });
-    return trouves.length === 1 ? trouves[0] : null;
+    var q = t.toLowerCase();
+    var trouves = journaux.filter(function (j) { return correspond(j, q); });
+    return trouves.length === 1 ? trouves[0].code : null;
   }
+
+  // ── Liste déroulante sous le champ ──
+  function echapper(s) {
+    return s.replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; });
+  }
+  function surligner(texte, q, debutSeulement) {
+    var i = q ? texte.toLowerCase().indexOf(q) : -1;
+    if (i < 0 || (debutSeulement && i !== 0)) return echapper(texte);
+    return echapper(texte.slice(0, i)) + '<mark>' + echapper(texte.slice(i, i + q.length)) + '</mark>'
+         + echapper(texte.slice(i + q.length));
+  }
+  function items() { return liste.querySelectorAll('.sj-ac-item'); }
+  function ouvrir() {
+    var q = champ.value.trim().toLowerCase();
+    var trouves = journaux.filter(function (j) { return correspond(j, q); });
+    var html = q ? '' : '<div class="sj-ac-item tous" data-code="" role="option"><span class="c">Tous</span><span class="l">tous les journaux</span></div>';
+    trouves.forEach(function (j) {
+      html += '<div class="sj-ac-item" role="option" data-code="' + echapper(j.code) + '">'
+            + '<span class="c">' + surligner(j.code, q, true) + '</span>'
+            + '<span class="l">' + surligner(j.libelle, q, false) + '</span></div>';
+    });
+    liste.innerHTML = html || '<div class="sj-ac-vide">Aucun journal ne correspond.</div>';
+    liste.classList.add('ouverte');
+    champ.setAttribute('aria-expanded', 'true');
+    focus = -1;
+  }
+  function fermer() {
+    liste.classList.remove('ouverte');
+    champ.setAttribute('aria-expanded', 'false');
+    focus = -1;
+  }
+  function deplacer(pas) {
+    var el = items();
+    if (!el.length) return;
+    if (focus >= 0) el[focus].classList.remove('focus');
+    focus = (focus + pas + el.length) % el.length;
+    el[focus].classList.add('focus');
+    el[focus].scrollIntoView({ block: 'nearest' });
+  }
+  function choisir(code) {
+    champ.value = code;
+    fermer();
+    filtrer();
+    if (code !== codeServeur) form.submit();
+  }
+  // mousedown plutôt que click : le champ ne perd pas le focus avant le choix.
+  liste.addEventListener('mousedown', function (e) {
+    var item = e.target.closest('.sj-ac-item');
+    e.preventDefault();
+    if (item) choisir(item.dataset.code);
+  });
+  champ.addEventListener('focus', ouvrir);
+  champ.addEventListener('click', ouvrir);
+  champ.addEventListener('blur', fermer);
 
   // Vrai si le code est le début d'un autre (RAN / RAN.) : on attend alors
   // Entrée ou la sortie du champ avant de recharger.
@@ -143,7 +231,8 @@
 
   champ.addEventListener('input', function () {
     filtrer();
-    // Choix dans la liste déroulante, ou code complet sans ambiguïté : on recharge.
+    ouvrir();
+    // Code complet sans ambiguïté : on recharge.
     var exact = codeExact(champ.value);
     if (exact && exact !== codeServeur && !prefixeDunAutre(exact)) { champ.value = exact; form.submit(); }
   });
@@ -165,7 +254,15 @@
     s.onchange = function () { form.requestSubmit(); };
   });
   champ.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { champ.value = ''; filtrer(); if (codeServeur) form.submit(); }
+    var ouverte = liste.classList.contains('ouverte');
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (!ouverte) ouvrir(); deplacer(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (!ouverte) ouvrir(); deplacer(-1); }
+    else if (e.key === 'Enter' && ouverte && focus >= 0) { e.preventDefault(); choisir(items()[focus].dataset.code); }
+    else if (e.key === 'Escape') {
+      // Premier Échap : ferme la liste ; le second vide le champ.
+      if (ouverte) { fermer(); return; }
+      champ.value = ''; filtrer(); if (codeServeur) form.submit();
+    }
   });
 })();
 </script>

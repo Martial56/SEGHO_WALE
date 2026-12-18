@@ -16,7 +16,7 @@ from django.urls import reverse
 
 import openpyxl
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from .models import (
     Articleservice, CategorieArticle, FamilleArticle, CompagniePharma,
@@ -474,7 +474,7 @@ def _csv_dl(filename, headers, rows):
     return csv_response(filename, headers, rows, delimiter=',')
 
 
-def _xlsx_dl(filename, headers, rows):
+def _xlsx_dl(filename, headers, rows, borders=False):
     from core.utils import _csv_safe_cell
     wb = Workbook()
     ws = wb.active
@@ -490,6 +490,14 @@ def _xlsx_dl(filename, headers, rows):
     for col in ws.columns:
         w = max((len(str(c.value or '')) for c in col), default=0)
         ws.column_dimensions[col[0].column_letter].width = min(w + 4, 55)
+    if borders:
+        # Grille complète (lignes + colonnes), utile pour les feuilles imprimées
+        # puis remplies à la main, comme les feuilles de comptage d'inventaire.
+        side = Side(style='thin', color='999999')
+        grid = Border(left=side, right=side, top=side, bottom=side)
+        for row_cells in ws.iter_rows():
+            for cell in row_cells:
+                cell.border = grid
     buf = io.BytesIO()
     wb.save(buf)
     resp = HttpResponse(
@@ -509,11 +517,11 @@ def _json_dl(filename, data):
     return resp
 
 
-def _export_file(fmt, filename, headers, rows, json_data):
+def _export_file(fmt, filename, headers, rows, json_data, borders=False):
     if fmt == 'csv':
         return _csv_dl(filename, headers, rows)
     if fmt == 'xlsx':
-        return _xlsx_dl(filename, headers, rows)
+        return _xlsx_dl(filename, headers, rows, borders=borders)
     return _json_dl(filename, json_data)
 
 
