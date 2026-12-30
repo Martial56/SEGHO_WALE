@@ -13,7 +13,11 @@ from .models import (
     StockPharmacie, MouvementPharmacie, LotPharmacie,
     DispensationOrdonnance, LigneDispensation, PHARMACIES_WALE, PHARMACIE_CENTRE_CODE,
     VentePharmacie, LigneVente,
-    InventairePharmacie, LigneInventairePharmacie,
+    InventairePharmacie, LigneInventairePharmacie, SortieLot,
+)
+from .lots import (
+    decrementer_lots, incrementer_lot, patient_de_ordonnance,
+    restituer_sorties, sortir_et_tracer,
 )
 from stock.models import Produit, DemandePharmacie, LigneDemande, UniteMesure
 from consultations.models import Ordonnance
@@ -59,43 +63,15 @@ def _stock_entierement_perime(produit, pharmacie):
 
 
 def _decrementer_lots_pharmacie(produit, pharmacie, qte):
-    """Décrémente les lots d'une pharmacie en FEFO (lots non périmés les plus
-    proches de la péremption d'abord, repli sur les lots périmés si les
-    lots valides ne couvrent pas toute la quantité — même logique que la
-    dotation côté stock central). À appeler dans une transaction, après
-    verrouillage de la ligne StockPharmacie correspondante."""
-    qte_restante = float(qte)
-    today = timezone.now().date()
-    lots = list(
-        LotPharmacie.objects.select_for_update()
-        .filter(produit=produit, pharmacie=pharmacie, quantite_actuelle__gt=0)
-        .order_by('date_peremption')
-    )
-    valides = [l for l in lots if not l.date_peremption or l.date_peremption >= today]
-    perimes = [l for l in lots if l.date_peremption and l.date_peremption < today]
-    for lot in valides + perimes:
-        if qte_restante <= 0:
-            break
-        pris = min(float(lot.quantite_actuelle), qte_restante)
-        lot.quantite_actuelle = max(0, float(lot.quantite_actuelle) - pris)
-        lot.save(update_fields=['quantite_actuelle'])
-        qte_restante -= pris
+    """Décompte FEFO sans traçabilité patient — réservé aux sorties qui ne
+    vont à personne (écart d'inventaire). Les sorties vers un patient passent
+    par `lots.sortir_et_tracer`. Voir `pharmacie/lots.py`."""
+    decrementer_lots(produit, pharmacie, qte)
 
 
 def _incrementer_lot_pharmacie(produit, pharmacie, qte, numero_lot, date_peremption=None):
-    """Crée ou incrémente un lot de pharmacie. Utilisé pour les mouvements
-    sans lot d'origine précis (retour, annulation de vente, excédent
-    d'inventaire) — `numero_lot` identifie alors un lot « générique » sans
-    date de péremption connue, jamais bloqué par `_stock_entierement_perime`,
-    plutôt que de laisser le total StockPharmacie se désynchroniser de la
-    somme des lots."""
-    lot, created = LotPharmacie.objects.select_for_update().get_or_create(
-        pharmacie=pharmacie, produit=produit, numero_lot=numero_lot,
-        defaults={'quantite_actuelle': qte, 'date_peremption': date_peremption},
-    )
-    if not created:
-        lot.quantite_actuelle = float(lot.quantite_actuelle) + float(qte)
-        lot.save(update_fields=['quantite_actuelle'])
+    """Voir `lots.incrementer_lot`."""
+    incrementer_lot(produit, pharmacie, qte, numero_lot, date_peremption)
 
 
 def _lignes_ordonnances_payees(pharmacie, date_debut, date_fin):
@@ -771,17 +747,15 @@ def pharmacie_dispenser(request, pharmacie, pk):
             ).exclude(produit=item['produit']).select_related('produit')[:3]
             item['substituts'] = list(subs)
 
-    try:
-        patient_obj = ordonnance.consultation.patient
-    except Exception:
-        patient_obj = None
+    patient_obj = patient_de_ordonnance(ordonnance)
     historique_patient = []
     if patient_obj:
         historique_patient = list(
             DispensationOrdonnance.objects.filter(
+                Q(ordonnance__consultation__patient=patient_obj)
+                | Q(ordonnance__patient=patient_obj),
                 pharmacie=pharmacie,
-                ordonnance__consultation__patient=patient_obj,
-            ).exclude(ordonnance=ordonnance).select_related(
+            ).exclude(ordonnance=ordonnance).distinct().select_related(
                 'ordonnance'
             ).prefetch_related('lignes__produit').order_by('-date')[:5]
         )
@@ -824,7 +798,7 @@ def pharmacie_dispenser(request, pharmacie, pk):
                 if qte < item['quantite']:
                     statut_global = 'partielle'
 
-                LigneDispensation.objects.create(
+                ligne_disp = LigneDispensation.objects.create(
                     dispensation=dispensation,
                     produit=item['produit'],
                     medicament_libre=item['nom_med'],
@@ -850,7 +824,11 @@ def pharmacie_dispenser(request, pharmacie, pk):
                     )
                     sp.quantite = apres
                     sp.save(update_fields=['quantite'])
-                    _decrementer_lots_pharmacie(sp.produit, pharmacie, qte)
+                    sortir_et_tracer(
+                        sp.produit, pharmacie, qte, origine='dispensation',
+                        reference=facture.numero, patient=patient_obj,
+                        ligne_dispensation=ligne_disp, user=request.user,
+                    )
 
             dispensation.statut = statut_global
             dispensation.save(update_fields=['statut'])
@@ -1106,6 +1084,17 @@ def pharmacie_caisse(request, pharmacie):
     from facturation.views import operateurs_mobile_money
     session_caisse = session_pour_encaisser(request.user)
 
+    # Choisir sa caisse avant de remplir un panier, pas au moment de valider.
+    # La page d'ouverture renvoie ici une fois la caisse ouverte (`next`), et
+    # envoie d'abord clôturer une session de la veille restée ouverte. Sans le
+    # droit d'encaisser, cette page serait refusée : la caisse s'affiche alors
+    # en consultation, avec son message et sans validation possible.
+    from comptabilite.caisse import peut_encaisser
+    if request.method == 'GET' and session_caisse is None and peut_encaisser(request.user):
+        from urllib.parse import urlencode
+        from django.urls import reverse
+        return redirect(reverse('comptabilite:ouvrir') + '?' + urlencode({'next': request.get_full_path()}))
+
     if request.method == 'POST' and session_caisse is None:
         messages.error(request, "Vente non enregistrée — " + message_sans_session(request.user))
     elif request.method == 'POST':
@@ -1183,15 +1172,16 @@ def pharmacie_caisse(request, pharmacie):
                         operateur=operateur,
                         reference=transaction_mm,
                     )
-                    lignes_vente = []
                     mouvements = []
                     for sp, qte in lignes_validees:
                         avant = float(sp.quantite)
                         apres = max(0.0, avant - float(qte))
-                        lignes_vente.append(LigneVente(
+                        # Une ligne à la fois (et non bulk_create) : la trace
+                        # des lots s'y rattache, il lui faut sa clé.
+                        ligne_vente = LigneVente.objects.create(
                             vente=vente, produit=sp.produit,
                             quantite=qte, prix_unitaire=sp.produit.prix_vente,
-                        ))
+                        )
                         mouvements.append(MouvementPharmacie(
                             pharmacie=pharmacie, produit=sp.produit,
                             type='vente', quantite=qte,
@@ -1199,13 +1189,12 @@ def pharmacie_caisse(request, pharmacie):
                             reference=vente.numero, cree_par=request.user,
                         ))
                         sp.quantite = Decimal(str(apres))
-                        _decrementer_lots_pharmacie(sp.produit, pharmacie, qte)
+                        sortir_et_tracer(
+                            sp.produit, pharmacie, qte, origine='vente',
+                            reference=vente.numero, patient=vente.patient,
+                            ligne_vente=ligne_vente, user=request.user,
+                        )
 
-                    # LigneVente.save() calcule `montant` — bulk_create ne
-                    # passe pas par save(), on le pré-calcule ici.
-                    for lv in lignes_vente:
-                        lv.montant = lv.quantite * lv.prix_unitaire
-                    LigneVente.objects.bulk_create(lignes_vente)
                     MouvementPharmacie.objects.bulk_create(mouvements)
                     StockPharmacie.objects.bulk_update(
                         [sp for sp, _ in lignes_validees], ['quantite']
@@ -1310,10 +1299,17 @@ def pharmacie_annuler_vente(request, pharmacie, pk):
             ))
             sp.quantite = Decimal(str(apres))
             sp_a_maj.append(sp)
-            _incrementer_lot_pharmacie(
-                ligne.produit, pharmacie, ligne.quantite,
-                numero_lot=f'ANNULATION-{vente_verrou.numero}',
-            )
+            sorties = list(ligne.lots.select_related('produit'))
+            if sorties:
+                # Les boîtes rendues retrouvent leur lot d'origine.
+                restituer_sorties(sorties)
+            else:
+                # Vente antérieure à la traçabilité : on ne sait pas de quel
+                # lot elle venait, elle revient sur un lot générique.
+                _incrementer_lot_pharmacie(
+                    ligne.produit, pharmacie, ligne.quantite,
+                    numero_lot=f'ANNULATION-{vente_verrou.numero}',
+                )
 
         if mouvements:
             MouvementPharmacie.objects.bulk_create(mouvements)
@@ -1564,6 +1560,120 @@ def pharmacie_peremptions(request, pharmacie):
         'pharmacie': pharmacie, 'label': label,
         'lots_enrichis': lots_enrichis, 'today': today,
         'produits': produits, 'q': q, 'produit_id': produit_id,
+    })
+
+
+_RAPPEL_ENTETES = [
+    'Date', 'Patient', 'Code patient', 'Téléphone', 'Téléphone 2', 'Produit',
+    'N° lot', 'Péremption', 'Quantité', 'Origine', 'Référence', 'Statut',
+]
+
+
+@login_required(login_url='login')
+def pharmacie_rappel_lot(request, pharmacie):
+    """Rappel de lot : quels patients ont reçu tel lot.
+
+    On tape un numéro de lot (ou une partie), on obtient la liste des
+    patients servis, avec leurs téléphones pour les rappeler, et ce qu'il
+    reste du lot en rayon à retirer. Réservé à qui gère la pharmacie : la
+    page liste des patients et leurs numéros.
+
+    La trace n'existe que depuis la mise en place de `SortieLot` : les
+    sorties antérieures, et celles qu'aucun lot ne couvrait, sont signalées
+    à part plutôt que passées sous silence.
+    """
+    if not can_manage_pharmacie(request.user):
+        raise PermissionDenied
+    get_pharmacie_or_404(request, pharmacie)
+    label = PHARMACIES_DICT[pharmacie]
+
+    q = request.GET.get('lot', '').strip()
+    produit_id = request.GET.get('produit_id', '').strip()
+    try:
+        produit_id = int(produit_id) if produit_id else None
+    except ValueError:
+        produit_id = None
+
+    sorties = []
+    lots_en_rayon = []
+    nb_sans_lot = 0
+    qte_sans_lot = 0
+    if q:
+        qs = (SortieLot.objects
+              .filter(pharmacie=pharmacie, numero_lot__icontains=q)
+              .select_related('produit', 'patient'))
+        rayon = (LotPharmacie.objects
+                 .filter(pharmacie=pharmacie, numero_lot__icontains=q,
+                         quantite_actuelle__gt=0)
+                 .select_related('produit'))
+        if produit_id:
+            qs = qs.filter(produit_id=produit_id)
+            rayon = rayon.filter(produit_id=produit_id)
+        sorties = list(qs.order_by('-date'))
+        lots_en_rayon = list(rayon.order_by('produit__nom', 'numero_lot'))
+
+        # Les mêmes produits sont-ils aussi sortis sans lot connu ? Ces
+        # patients-là pourraient être concernés : on le dit.
+        produits_concernes = ({s.produit_id for s in sorties}
+                              | {l.produit_id for l in lots_en_rayon})
+        if produits_concernes:
+            sans_lot = SortieLot.objects.filter(
+                pharmacie=pharmacie, produit_id__in=produits_concernes,
+                numero_lot='', annulee=False,
+            ).aggregate(nb=Count('id'), qte=Sum('quantite'))
+            nb_sans_lot = sans_lot['nb'] or 0
+            qte_sans_lot = sans_lot['qte'] or 0
+
+    actives = [s for s in sorties if not s.annulee]
+    patients_ids = {s.patient_id for s in actives if s.patient_id}
+    stats = {
+        'patients':    len(patients_ids),
+        'qte_sortie':  sum(s.quantite for s in actives),
+        'sans_patient': sum(1 for s in actives if not s.patient_id),
+        'qte_rayon':   sum(l.quantite_actuelle for l in lots_en_rayon),
+    }
+
+    if q and request.GET.get('export') == 'xlsx':
+        from services.views import _export_file
+        rows = []
+        for s in sorties:
+            p = s.patient
+            rows.append([
+                timezone.localtime(s.date).strftime('%d/%m/%Y %H:%M'),
+                f'{p.nom} {p.prenoms}' if p else 'Non identifié',
+                p.code_patient if p else '',
+                p.telephone if p else '',
+                p.telephone2 if p else '',
+                s.produit.nom,
+                s.numero_lot,
+                s.date_peremption.strftime('%d/%m/%Y') if s.date_peremption else '',
+                float(s.quantite),
+                s.get_origine_display(),
+                s.reference,
+                'Rendu (annulé)' if s.annulee else 'Remis au patient',
+            ])
+        return _export_file('xlsx', f'rappel_lot_{q}', _RAPPEL_ENTETES, rows,
+                            None, borders=True)
+
+    # Numéros de lot connus de cette pharmacie, pour l'aide à la saisie.
+    numeros_connus = sorted(
+        set(SortieLot.objects.filter(pharmacie=pharmacie).exclude(numero_lot='')
+            .values_list('numero_lot', flat=True).distinct()[:500])
+        | set(LotPharmacie.objects.filter(pharmacie=pharmacie)
+              .values_list('numero_lot', flat=True).distinct()[:500])
+    )
+    produits = (Produit.objects
+                .filter(Q(sorties_lot__pharmacie=pharmacie)
+                        | Q(lots_pharmacie__pharmacie=pharmacie))
+                .distinct().order_by('nom').values_list('pk', 'nom'))
+
+    return render(request, 'pharmacie/rappel_lot.html', {
+        'pharmacie': pharmacie, 'label': label,
+        'q': q, 'produit_id': produit_id,
+        'sorties': sorties, 'lots_en_rayon': lots_en_rayon,
+        'stats': stats, 'nb_sans_lot': nb_sans_lot, 'qte_sans_lot': qte_sans_lot,
+        'numeros_connus': numeros_connus, 'produits': produits,
+        'today': timezone.now().date(),
     })
 
 

@@ -88,3 +88,25 @@ class InventairePharmacieAdmin(admin.ModelAdmin):
         if obj is not None and obj.statut == 'valide':
             return False
         return super().has_delete_permission(request, obj)
+
+
+from .models import SortieLot
+
+
+@admin.register(SortieLot)
+class SortieLotAdmin(admin.ModelAdmin):
+    """Consultation seule : la trace d'un rappel de lot ne se corrige pas à
+    la main. Elle naît et s'annule avec la sortie qu'elle décrit."""
+    list_display   = ['date', 'pharmacie', 'produit', 'numero_lot', 'quantite', 'patient', 'origine', 'reference', 'annulee']
+    list_filter    = ['pharmacie', 'origine', 'annulee']
+    search_fields  = ['numero_lot', 'reference', 'produit__nom', 'patient__nom', 'patient__code_patient']
+    date_hierarchy = 'date'
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

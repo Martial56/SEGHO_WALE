@@ -246,6 +246,62 @@ class LigneVente(models.Model):
         verbose_name = "Ligne de vente"
 
 
+class SortieLot(models.Model):
+    """Quel lot est parti, chez qui : la trace qui permet un rappel de lot.
+
+    Le stock savait déjà *décompter* le bon lot (FEFO), mais l'information
+    s'arrêtait là : la ligne remise au patient ne disait que « Paracétamol × 2 ».
+    Quand un fabricant rappelle un lot, il fallait alors prévenir tous les
+    patients servis de ce produit, ou aucun.
+
+    Une ligne par lot touché : deux boîtes prises sur deux lots font deux
+    lignes. `numero_lot` et `date_peremption` sont recopiés du lot au moment
+    de la sortie, pour que la trace survive à la disparition ou à la
+    correction du lot. Une quantité qu'aucun lot ne couvrait est tracée elle
+    aussi, avec `lot` vide et `numero_lot` vide : mieux vaut savoir qu'on ne
+    sait pas que de croire la liste complète.
+
+    Une annulation (vente, facture) ne supprime rien : elle marque la ligne
+    `annulee` et remet la quantité sur le lot d'origine.
+    """
+    ORIGINES = [
+        ('dispensation', 'Dispensation d\'ordonnance'),
+        ('vente',        'Vente au comptoir'),
+        ('facture',      'Facture payée en caisse'),
+    ]
+    pharmacie          = models.CharField(max_length=30, choices=PHARMACIES_WALE)
+    produit            = models.ForeignKey('stock.Produit', on_delete=models.PROTECT, related_name='sorties_lot')
+    lot                = models.ForeignKey(LotPharmacie, on_delete=models.SET_NULL, null=True, blank=True, related_name='sorties')
+    numero_lot         = models.CharField(max_length=50, blank=True, db_index=True)
+    date_peremption    = models.DateField(null=True, blank=True)
+    quantite           = models.DecimalField(max_digits=12, decimal_places=2)
+    origine            = models.CharField(max_length=20, choices=ORIGINES)
+    reference          = models.CharField(max_length=30, blank=True, help_text="N° de facture ou de vente")
+    patient            = models.ForeignKey('patients.Patient', on_delete=models.SET_NULL, null=True, blank=True, related_name='sorties_lot')
+    ligne_dispensation = models.ForeignKey(LigneDispensation, on_delete=models.CASCADE, null=True, blank=True, related_name='lots')
+    ligne_vente        = models.ForeignKey(LigneVente, on_delete=models.CASCADE, null=True, blank=True, related_name='lots')
+    date               = models.DateTimeField(default=timezone.now)
+    annulee            = models.BooleanField(default=False)
+    date_annulation    = models.DateTimeField(null=True, blank=True)
+    cree_par           = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='sorties_lot')
+
+    @property
+    def lot_inconnu(self):
+        return not self.numero_lot
+
+    def __str__(self):
+        return f"{self.produit.nom} — lot {self.numero_lot or '?'} × {self.quantite}"
+
+    class Meta:
+        verbose_name = "Sortie de lot"
+        verbose_name_plural = "Sorties de lots"
+        ordering = ['-date']
+        indexes = [
+            models.Index(fields=['pharmacie', 'produit']),
+            models.Index(fields=['reference']),
+        ]
+
+
 class InventairePharmacie(models.Model):
     STATUTS = [('brouillon', 'Brouillon'), ('valide', 'Validé')]
     pharmacie         = models.CharField(max_length=30, choices=PHARMACIES_WALE)
