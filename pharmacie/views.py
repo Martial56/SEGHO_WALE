@@ -1084,6 +1084,17 @@ def pharmacie_caisse(request, pharmacie):
     from facturation.views import operateurs_mobile_money
     session_caisse = session_pour_encaisser(request.user)
 
+    # Choisir sa caisse avant de remplir un panier, pas au moment de valider.
+    # La page d'ouverture renvoie ici une fois la caisse ouverte (`next`), et
+    # envoie d'abord clôturer une session de la veille restée ouverte. Sans le
+    # droit d'encaisser, cette page serait refusée : la caisse s'affiche alors
+    # en consultation, avec son message et sans validation possible.
+    from comptabilite.caisse import peut_encaisser
+    if request.method == 'GET' and session_caisse is None and peut_encaisser(request.user):
+        from urllib.parse import urlencode
+        from django.urls import reverse
+        return redirect(reverse('comptabilite:ouvrir') + '?' + urlencode({'next': request.get_full_path()}))
+
     if request.method == 'POST' and session_caisse is None:
         messages.error(request, "Vente non enregistrée — " + message_sans_session(request.user))
     elif request.method == 'POST':

@@ -660,6 +660,13 @@
   mmChamps.classList.toggle('visible', modeMobile());
   mmOperateur.required = modeMobile();
 
+  // Page ressortie de la mémoire du navigateur (flèche retour après un
+  // ticket) : son panier est celui d'une vente déjà payée. Le revalider
+  // vendrait deux fois, on repart donc d'un panier vide.
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) viderPanier();
+  });
+
   rendrePanier();
 })();
 </script>

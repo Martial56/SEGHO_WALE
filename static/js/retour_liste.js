@@ -67,6 +67,10 @@
     // La barre de navigation du module est écartée avant toute autre
     // vérification : son lien est nu, et c'est la liste nue qu'il promet.
     if (a.closest('.o-nav')) return;
+    // Un lien qui doit rendre la page neuve, jamais celle qu'on a laissée :
+    // « Nouvelle vente » après un ticket ressortait la caisse avec le panier
+    // de la vente qui venait d'être payée.
+    if (a.hasAttribute('data-page-neuve')) return;
 
     if (history.length <= 1 || !document.referrer) return;
     if (location.href !== urlInitiale) return;

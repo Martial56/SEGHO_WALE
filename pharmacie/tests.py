@@ -259,6 +259,49 @@ class TestStockMovementViews(TestCase):
         self.assertEqual(sp.quantite, Decimal('10'))
         self.assertFalse(VentePharmacie.objects.exists())
 
+    # ── Choisir sa caisse dès l'ouverture de l'écran Caisse ────────────────
+
+    def _caissiere_sans_session(self, username):
+        user = _user_avec_permissions(username, 'gerer_stock_pharmacie', 'valider_vente_pharmacie')
+        user.user_permissions.add(Permission.objects.get(
+            content_type__app_label='facturation', codename='can_encaisser'))
+        client = Client()
+        client.login(username=username, password='x')
+        return User.objects.get(pk=user.pk), client
+
+    def test_sans_caisse_ouverte_l_ecran_envoie_choisir_sa_caisse(self):
+        _, client = self._caissiere_sans_session('u_choix')
+        url = reverse('pharmacie_caisse', kwargs={'pharmacie': 'wale_toumbokro'})
+        resp = client.get(url)
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(resp['Location'].startswith(reverse('comptabilite:ouvrir')))
+        self.assertIn('next=', resp['Location'])
+
+    def test_une_fois_la_caisse_ouverte_on_revient_a_la_caisse_pharmacie(self):
+        from comptabilite.caisse import caisses_autorisees
+        from facturation.models import Caisse
+        user, client = self._caissiere_sans_session('u_retour')
+        url = reverse('pharmacie_caisse', kwargs={'pharmacie': 'wale_toumbokro'})
+        caisse = caisses_autorisees(user).first() or Caisse.objects.create(nom='Caisse ph', code='PHR')
+        resp = client.post(reverse('comptabilite:ouvrir'),
+                           {'caisse': caisse.pk, 'fonds_initial': '0', 'next': url})
+        self.assertRedirects(resp, url, fetch_redirect_response=False)
+        self.assertEqual(client.get(url).status_code, 200)
+
+    def test_avec_caisse_ouverte_l_ecran_s_affiche(self):
+        user, client = self._caissiere_sans_session('u_ouverte')
+        _session_caisse(user)
+        resp = client.get(reverse('pharmacie_caisse', kwargs={'pharmacie': 'wale_toumbokro'}))
+        self.assertEqual(resp.status_code, 200)
+
+    def test_sans_droit_d_encaisser_l_ecran_reste_en_consultation(self):
+        _user_avec_permissions('u_consult', 'gerer_stock_pharmacie', 'valider_vente_pharmacie')
+        client = Client()
+        client.login(username='u_consult', password='x')
+        resp = client.get(reverse('pharmacie_caisse', kwargs={'pharmacie': 'wale_toumbokro'}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNotNone(resp.context['message_sans_session'])
+
     def test_confirmation_livraison_augmente_stock_pharmacie(self):
         produit = _produit('LIV')
         demande = DemandePharmacie.objects.create(pharmacie='wale_toumbokro', statut='en_livraison')
@@ -600,6 +643,8 @@ class TestToutesLesPagesDeLaPharmacie(TestCase):
 
         self.client = Client()
         self.client.force_login(self.user)
+        # Sans caisse ouverte, l'écran Caisse renvoie d'abord choisir sa caisse.
+        _session_caisse(self.user)
 
         patient = Patient.objects.create(
             nom='TestPharma', prenoms='Patient', date_naissance='1988-05-05',
