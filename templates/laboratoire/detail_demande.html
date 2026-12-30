@@ -544,8 +544,22 @@
             </a>
             {% endif %}
             {% else %}
-            <span style="font-size:12px;color:var(--text-muted);">Facture {{ demande.facture.numero }} liée</span>
+            <span style="font-size:12px;color:var(--text-muted);">Facture <a href="{% url 'facturation:detail' demande.facture.pk %}" style="color:inherit;">{{ demande.facture.numero }}</a> liée{% if not facture_reglee %} — <b style="color:var(--rose-text);">non réglée</b>{% endif %}</span>
             {% if perms.laboratoire.change_demandeexamen %}
+            {% if not facture_reglee %}
+            {% comment %}Facture créée sans encaissement (caisse non ouverte, paiement
+            refusé) : les examens ne sont pas payés, ils ne partent pas.{% endcomment %}
+            <button type="button" class="btn-labo" disabled
+                    style="opacity:.45;cursor:not-allowed;"
+                    title="Les examens ne sont pas encore facturés : réglez la facture à la caisse avant l'envoi au laboratoire.">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="none" viewBox="0 0 24 24"
+                    stroke="currentColor" stroke-width="2" style="margin-right:4px;vertical-align:-2px;">
+                    <line x1="22" y1="2" x2="11" y2="13" />
+                    <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                </svg>
+                Envoyer au labo
+            </button>
+            {% else %}
             <form method="post" style="display:inline;">
                 {% csrf_token %}
                 <button type="submit" name="action" value="envoyer_labo" class="btn-labo">
@@ -557,6 +571,7 @@
                     Envoyer au labo
                 </button>
             </form>
+            {% endif %}
             {% endif %}
             {% endif %}
             {% else %}

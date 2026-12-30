@@ -668,8 +668,9 @@ class NotificationResultatTests(TestCase):
 
 
 class StatutFactureeDemandeTests(TestCase):
-    """Brouillon → Facturée quand la caisse rattache la facture ; retour en
-    brouillon si elle est annulée ; l'envoi au laboratoire reste possible."""
+    """Brouillon → Facturée quand la facture rattachée est réglée ; retour en
+    brouillon si elle est annulée ; l'envoi au laboratoire n'est possible
+    qu'une fois les examens payés."""
 
     def setUp(self):
         from decimal import Decimal
@@ -687,11 +688,37 @@ class StatutFactureeDemandeTests(TestCase):
                 montant_total=Decimal('4000'))
         self.client.force_login(User.objects.create_superuser('caisse_dem', password='x'))
 
-    def _facturer(self):
+    def _rattacher(self):
         # Ce que fait la caisse (facturation.views) : demande.facture = facture.
         self.demande.facture = self.facture
         self.demande.save(update_fields=['facture'])
         self.demande.refresh_from_db()
+
+    def _facturer(self):
+        # Facture rattachée puis soldée, comme après l'encaissement.
+        self._rattacher()
+        self.facture.statut = 'payee'
+        self.facture.montant_paye = self.facture.montant_total
+        self.facture.save()
+        self.demande.refresh_from_db()
+
+    def test_facture_non_reglee_la_demande_reste_en_brouillon(self):
+        # Caisse non ouverte : la facture existe, le paiement a été refusé.
+        self._rattacher()
+        self.assertEqual(self.demande.statut, 'brouillon')
+
+    def test_envoi_refuse_tant_que_la_facture_n_est_pas_reglee(self):
+        from unittest import mock
+        from django.urls import reverse
+        self._rattacher()
+        url = reverse('laboratoire_detail', args=[self.demande.pk])
+        with centre_actif(self.centre):
+            page = self.client.get(url)
+        self.assertNotContains(page, 'value="envoyer_labo"')
+        self.assertContains(page, 'non réglée')
+        with mock.patch('laboratoire.hprim.services.envoyer_demande') as envoi, centre_actif(self.centre):
+            self.client.post(url, {'action': 'envoyer_labo'})
+        envoi.assert_not_called()
 
     def test_la_facture_passe_la_demande_facturee(self):
         self._facturer()

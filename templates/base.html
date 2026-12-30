@@ -1738,7 +1738,7 @@
         };
         var messages = [
             {% for message in messages %}
-            { text: "{{ message|escapejs }}", tag: "{{ message.tags|default:'info'|cut:' ' }}" }{% if not forloop.last %},{% endif %}
+            { text: "{{ message|escapejs }}", tag: "{{ message.level_tag|default:'info' }}", extra: "{{ message.extra_tags|default:''|escapejs }}" }{% if not forloop.last %},{% endif %}
             {% endfor %}
         ];
         var container = document.getElementById('toast-container');
@@ -1797,7 +1797,31 @@
             setTimeout(function(){ if (toast.parentNode) toast.parentNode.removeChild(toast); }, 380);
         }
 
-        messages.forEach(function(m){ showToast(m.text, m.tag); });
+        /* Un message posé avec extra_tags « popup » exige une lecture : il
+           s'affiche dans la fenêtre à l'écran (includes/confirmation.html,
+           chargée juste après) au lieu d'un toast qui disparaît seul. Son
+           titre suit « titre:… » dans les extra_tags, s'il y en a un. */
+        var popups = [];
+        messages.forEach(function(m){
+            var extras = (m.extra || '').split(' ');
+            if (extras.indexOf('popup') !== -1) popups.push(m);
+            else showToast(m.text, m.tag);
+        });
+        if (popups.length) {
+            document.addEventListener('DOMContentLoaded', function () {
+                var i = 0;
+                (function suivant() {
+                    var m = popups[i++];
+                    if (!m) return;
+                    var titre = (m.extra.match(/titre:(\S+)/) || [])[1];
+                    confirmer(m.text, suivant, {
+                        info: true, danger: m.tag === 'error' || m.tag === 'warning',
+                        titre: titre ? decodeURIComponent(titre) : undefined, ok: 'OK',
+                        siAnnule: suivant
+                    });
+                })();
+            });
+        }
     })();
     </script>
 

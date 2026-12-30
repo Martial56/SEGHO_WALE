@@ -114,18 +114,27 @@ def _envoyer_si_demande(sender, instance, created, **kwargs):
 # Statut « Facturée »
 # ──────────────────────────────────────────────────────────────────────────
 
+def demande_reglee(demande):
+    """La facture de la demande est réglée : payée, ou part du patient payée
+    quand un assureur doit le reste (Facture.reglee_par_le_patient).
+
+    Une facture créée sans encaissement — caisse non ouverte, paiement refusé
+    ou reporté — ne suffit pas : le processus de facturation n'est pas allé
+    au bout, l'examen ne part pas au laboratoire."""
+    return bool(demande.facture_id) and demande.facture is not None and demande.facture.reglee_par_le_patient
+
+
 def synchroniser_statut_facturee(demandes):
-    """Brouillon → Facturée quand la demande porte une facture non annulée ;
-    Facturée → Brouillon si cette facture est annulée ou retirée. Les autres
-    statuts (déjà partie au laboratoire) ne bougent pas.
+    """Brouillon → Facturée quand la facture de la demande est réglée ;
+    Facturée → Brouillon si cette facture est annulée, retirée ou n'est plus
+    réglée. Les autres statuts (déjà partie au laboratoire) ne bougent pas.
 
     La condition porte sur le statut **en base**, pas sur celui de l'objet en
     mémoire, qui peut être périmé : une demande envoyée entre-temps ne doit
     pas repasser « Facturée ». update() ne redéclenche ni l'envoi HPRIM ni
     aucun autre signal."""
     for demande in demandes:
-        facturee = bool(demande.facture_id) and (
-            demande.facture is not None and demande.facture.statut != 'annulee')
+        facturee = demande_reglee(demande)
         ancien, nouveau = ('brouillon', 'facturee') if facturee else ('facturee', 'brouillon')
         if DemandeExamen.all_objects.filter(pk=demande.pk, statut=ancien).update(statut=nouveau):
             demande.statut = nouveau
@@ -139,6 +148,7 @@ def _statut_facturee_demande(sender, instance, **kwargs):
 
 @receiver(post_save, sender='facturation.Facture')
 def _statut_facturee_facture(sender, instance, **kwargs):
-    """Annuler la facture remet ses demandes en brouillon."""
+    """Encaisser la facture passe ses demandes « Facturée » ; l'annuler les
+    remet en brouillon."""
     synchroniser_statut_facturee(
         DemandeExamen.all_objects.filter(facture=instance).select_related('facture'))
