@@ -121,7 +121,12 @@
     <tr><td>{{ p.date_paiement|date:"H:i" }}</td><td>{{ p.facture.numero }}{% if p.facture.statut == 'annulee' %} (annulée){% endif %}</td>
       <td>{{ p.facture.patient.nom }} {{ p.facture.patient.prenoms }}</td><td>{{ p.get_mode_paiement_display }}</td>
       <td class="num">{{ p.montant|floatformat:0|intcomma }}</td></tr>
-    {% empty %}<tr><td colspan="5">Aucun encaissement.</td></tr>{% endfor %}
+    {% endfor %}
+    {% for v in resume.ventes_pharmacie %}
+    <tr><td>{{ v.date_vente|date:"H:i" }}</td><td>{{ v.numero }}</td><td>Vente comptoir pharmacie</td><td>{{ v.get_mode_paiement_display }}{% if v.operateur %} — {{ v.operateur.libelle }}{% endif %}</td>
+      <td class="num">{{ v.montant_net|floatformat:0|intcomma }}</td></tr>
+    {% endfor %}
+    {% if not resume.paiements and not resume.ventes_pharmacie %}<tr><td colspan="5">Aucun encaissement.</td></tr>{% endif %}
   </table>
 
   <div class="signatures">

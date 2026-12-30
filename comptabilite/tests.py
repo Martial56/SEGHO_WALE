@@ -1666,17 +1666,21 @@ class TestOperateursMobileMoney(TestCase):
         self.awa = _caissiere('awa_mm')
         self.session = regles.ouvrir_session(self.awa, self.caisse, Decimal('0'))
 
-    def test_operateur_et_transaction_exiges(self):
+    def test_operateur_exige_transaction_facultative(self):
         facture = _facture(Decimal('3000'))
         client = _client(self.awa)
         url = reverse('facturation:payer', args=[facture.pk])
         client.post(url, {'pay_montant': '3000', 'pay_mode': 'mobile_money', 'pay_transaction': 'TX1'})
-        client.post(url, {'pay_montant': '3000', 'pay_mode': 'mobile_money',
-                          'pay_operateur': CompteTresorerie.objects.get(libelle='Wave').pk, 'pay_transaction': ' '})
         self.assertFalse(Paiement.objects.filter(facture=facture).exists())
-        _payer(self.awa, facture, 3000, mode='mobile_money', operateur='Orange Money', transaction='OM-778')
-        p = Paiement.objects.get(facture=facture)
-        self.assertEqual((p.operateur.libelle, p.reference), ('Orange Money', 'OM-778'))
+        _payer(self.awa, facture, 1000, mode='mobile_money', operateur='Orange Money', transaction='OM-778')
+        client.post(url, {'pay_montant': '2000', 'pay_mode': 'mobile_money',
+                          'pay_operateur': CompteTresorerie.objects.get(libelle='Wave').pk, 'pay_transaction': ' '})
+        paiements = {p.operateur.libelle: p.reference for p in Paiement.objects.filter(facture=facture)}
+        self.assertEqual(paiements, {'Orange Money': 'OM-778', 'Wave': ''})
+
+    def test_ordre_des_operateurs(self):
+        from facturation.views import operateurs_mobile_money
+        self.assertEqual([o.libelle for o in operateurs_mobile_money()][:3], ['Wave', 'Orange Money', 'MoMo'])
 
     def test_meme_transaction_refusee(self):
         _payer(self.awa, _facture(Decimal('1000')), 1000, mode='mobile_money', transaction='WV-1')
@@ -2484,6 +2488,47 @@ class TestEcritureDeLaJournee(TestCase):
         with self.assertRaises(regles.ErreurCaisse):
             regles.rouvrir_journee(self.session.journee, self.chef)
 
+    def test_ventes_comptoir_pharmacie_dans_la_journee(self):
+        from pharmacie.models import LigneVente, VentePharmacie
+        from stock.models import Produit
+        from . import ventes
+        produit = Produit.objects.create(nom='Paracétamol 500', type='medicament', code='PARA500')
+
+        def vendre(quantite, mode='especes', remise=Decimal('0'), statut='payee'):
+            prix = Decimal('500')
+            v = VentePharmacie.objects.create(pharmacie='wale_toumbokro', mode_paiement=mode, statut=statut,
+                                              montant_total=prix * quantite, remise=remise, session=self.session)
+            LigneVente.objects.create(vente=v, produit=produit, quantite=quantite, prix_unitaire=prix)
+            return v
+
+        _payer(self.awa, self._facture(5000), 5000)
+        vendre(Decimal('6'), remise=Decimal('500'))        # 3 000 brut, 2 500 en espèces
+        vendre(Decimal('4'), mode='mobile_money')          # 2 000 hors pochette, sans opérateur (ancienne vente)
+        from .models import CompteTresorerie
+        wave = CompteTresorerie.objects.get(libelle='Wave')
+        v_wave = vendre(Decimal('2'), mode='mobile_money')  # 1 000 sur le compte Wave
+        VentePharmacie.objects.filter(pk=v_wave.pk).update(operateur=wave)
+        vendre(Decimal('10'), statut='annulee')            # ne compte pas
+        self._fermer(7500)
+
+        doc = ventes.documents(self.jour, self.jour)[0]
+        self.assertEqual((doc['nb_factures'], doc['nb_ventes_pharmacie'], doc['total']), (1, 3, Decimal('10500')))
+        detail = ventes.document(self.session)
+        self.assertEqual(detail['total'], Decimal('10500'))
+        para = [l for l in detail['lignes'] if l['reference'] == 'PARA500'][0]
+        self.assertEqual((para['quantite'], para['montant']), (Decimal('12'), Decimal('6000')))
+
+        moteur.comptabiliser_journee(self.session.journee, self.admin)
+        e = Ecriture.objects.get(origine=f'journee:{self.session.journee.pk}')
+        self.assertEqual(e.statut, 'validee')
+        lignes = _lignes(e)
+        self.assertEqual(lignes[moteur.compte_de_caisse(self.caisse).numero], (Decimal('7500'), 0))
+        self.assertEqual(lignes[moteur.compte('mode:mobile_money').numero], (Decimal('2000'), 0))
+        self.assertEqual(lignes[wave.compte.numero], (Decimal('1000'), 0))
+        self.assertEqual(lignes[moteur.compte('remise').numero], (Decimal('500'), 0))
+        self.assertEqual(lignes[moteur.compte('nature:pharmacie').numero], (0, Decimal('6000')))
+        self.assertEqual(lignes['70520100'], (0, Decimal('5000')))
+
 
 class TestRemiseALaPetiteCaisse(TestCase):
 
@@ -2806,3 +2851,55 @@ class TestComptabiliteCommuneAuxCentres(TestCase):
                              (reverse('dashboard'), False)):
             requete.resolver_match = resolve(url)
             self.assertEqual(lit_tous_les_centres(requete), attendu, url)
+
+
+class TestVentesPharmacieDansLaSession(TestCase):
+    """Les ventes au comptoir de la pharmacie entrent dans la pochette de la
+    caissière : elles comptent dans son point de caisse et sa clôture."""
+
+    def setUp(self):
+        self.caisse = _caisse(nom='Caisse Accueil', code='ACC')
+        self.awa = _caissiere('awa')
+        self.session = regles.ouvrir_session(self.awa, self.caisse, Decimal('10000'))
+
+    def _vente(self, montant, mode='especes', remise=Decimal('0'), statut='payee'):
+        from pharmacie.models import VentePharmacie
+        return VentePharmacie.objects.create(pharmacie='wale_toumbokro', mode_paiement=mode,
+                                             montant_total=montant, remise=remise, statut=statut,
+                                             cree_par=self.awa, session=self.session)
+
+    def test_resume_et_especes_attendues(self):
+        _payer(self.awa, _facture(Decimal('5000')), 5000)
+        self._vente(Decimal('3000'), remise=Decimal('500'))
+        self._vente(Decimal('2000'), mode='mobile_money')
+        self._vente(Decimal('9000'), statut='annulee')
+        r = regles.resume_session(self.session)
+        self.assertEqual(r['especes_encaissees'], Decimal('7500'))
+        self.assertEqual(r['especes_attendues'], Decimal('17500'))
+        self.assertEqual(r['autres_modes'], Decimal('2000'))
+        self.assertEqual(r['nb_paiements'], 3)
+        self.assertEqual(r['total_ventes_pharmacie'], Decimal('4500'))
+        self.assertIn((regles.NATURE_VENTE_PHARMACIE, Decimal('4500')), r['par_nature'])
+        journee = regles.resume_journee(self.session.journee)
+        self.assertEqual(journee['totaux']['especes'], Decimal('7500'))
+
+    def test_mobile_money_detaille_par_operateur(self):
+        from .models import CompteTresorerie
+        from pharmacie.models import VentePharmacie
+        wave = CompteTresorerie.objects.get(libelle='Wave')
+        _payer(self.awa, _facture(Decimal('1000')), 1000, mode='mobile_money', operateur='Wave')
+        v = self._vente(Decimal('2000'), mode='mobile_money')
+        VentePharmacie.objects.filter(pk=v.pk).update(operateur=wave, reference='WV-77')
+        modes = {m['libelle']: (m['nb'], m['montant']) for m in regles.resume_session(self.session)['par_mode']}
+        self.assertEqual(modes, {'Mobile Money — Wave': (2, Decimal('3000'))})
+        # La même transaction ne paie pas ensuite une facture.
+        f = _facture(Decimal('2000'))
+        _payer(self.awa, f, 2000, mode='mobile_money', operateur='Wave', transaction='wv-77')
+        self.assertFalse(Paiement.objects.filter(facture=f).exists())
+
+    def test_page_de_cloture(self):
+        vente = self._vente(Decimal('3000'))
+        html = _client(self.awa).get(reverse('comptabilite:cloturer', args=[self.session.pk])).content.decode()
+        self.assertIn('Ventes comptoir pharmacie', html)
+        self.assertIn(vente.numero, html)
+        self.assertIn('13 000 F', html.replace('\u202f', ' ').replace('\xa0', ' '))

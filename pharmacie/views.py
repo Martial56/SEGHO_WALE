@@ -1100,8 +1100,24 @@ def pharmacie_caisse(request, pharmacie):
     if q:
         qs = qs.filter(Q(produit__nom__icontains=q) | Q(produit__code__icontains=q))
 
-    if request.method == 'POST':
+    # L'argent d'une vente entre dans la pochette d'une caissière : comme pour
+    # la facturation, pas d'encaissement hors session (comptabilite.caisse).
+    from comptabilite.caisse import message_sans_session, session_pour_encaisser
+    from facturation.views import operateurs_mobile_money
+    session_caisse = session_pour_encaisser(request.user)
+
+    if request.method == 'POST' and session_caisse is None:
+        messages.error(request, "Vente non enregistrée — " + message_sans_session(request.user))
+    elif request.method == 'POST':
         mode_paiement = request.POST.get('mode_paiement', 'especes')
+        if mode_paiement not in dict(VentePharmacie.MODES_PAIEMENT):
+            mode_paiement = 'especes'
+        # Mobile Money : opérateur exigé, n° de transaction facultatif et
+        # jamais deux fois — la même règle que l'encaissement des factures.
+        operateur, transaction_mm, erreur_mm = None, '', ''
+        if mode_paiement == 'mobile_money':
+            from facturation.views import _operateur_mobile_money
+            operateur, transaction_mm, erreur_mm = _operateur_mobile_money(request.POST)
         notes = request.POST.get('notes', '').strip()
         try:
             remise = Decimal(str(request.POST.get('remise', '0') or '0'))
@@ -1123,7 +1139,9 @@ def pharmacie_caisse(request, pharmacie):
                 except Exception:
                     pass
 
-        if not lignes_data:
+        if erreur_mm:
+            messages.error(request, 'Vente non enregistrée — ' + erreur_mm)
+        elif not lignes_data:
             messages.error(request, 'Saisissez au moins une quantité.')
         else:
             erreurs = []
@@ -1161,6 +1179,9 @@ def pharmacie_caisse(request, pharmacie):
                         remise=remise,
                         notes=notes,
                         cree_par=request.user,
+                        session=session_caisse,
+                        operateur=operateur,
+                        reference=transaction_mm,
                     )
                     lignes_vente = []
                     mouvements = []
@@ -1213,6 +1234,10 @@ def pharmacie_caisse(request, pharmacie):
     return render(request, 'pharmacie/caisse.html', {
         'pharmacie': pharmacie, 'label': label,
         'stock_items': stock_items,
+        'session_caisse': session_caisse,
+        'operateurs_mobile': operateurs_mobile_money(),
+        'saisie': request.POST if request.method == 'POST' else {},
+        'message_sans_session': None if session_caisse else message_sans_session(request.user),
         'stats_jour': stats_jour,
         'type_filtre': type_filtre, 'q': q,
         'today': today,
@@ -1245,6 +1270,13 @@ def pharmacie_annuler_vente(request, pharmacie, pk):
 
     if vente.statut != 'payee':
         messages.info(request, 'Cette vente est déjà annulée.')
+        return redirect('pharmacie_ticket', pharmacie=pharmacie, pk=vente.pk)
+
+    # Une fois la session clôturée, sa pochette est comptée et remise : rendre
+    # l'argent maintenant fausserait un point de caisse déjà arrêté.
+    if vente.session_id and not vente.session.est_ouverte:
+        messages.error(request, f'La session de caisse {vente.session.numero} qui a encaissé cette vente '
+                                'est clôturée : la vente ne peut plus être annulée.')
         return redirect('pharmacie_ticket', pharmacie=pharmacie, pk=vente.pk)
 
     with transaction.atomic():

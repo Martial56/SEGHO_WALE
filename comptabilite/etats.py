@@ -566,6 +566,9 @@ def controle(debut, fin, params):
                  if f'paiement:{p.pk}' not in origines and p.montant and not p.reglement_assurance_id
                  and not _en_journee(p.session_id)]
     sans_session = Paiement.objects.filter(date_paiement__date__range=[debut, fin], session__isnull=True).count()
+    from pharmacie.models import VentePharmacie
+    ventes_sans_session = VentePharmacie.objects.filter(date_vente__date__range=[debut, fin], statut='payee',
+                                                        session__isnull=True).count()
     brouillons = Ecriture.objects.filter(statut='brouillon', date__range=[debut, fin]).count()
     desequilibrees = [e for e in Ecriture.objects.filter(date__range=[debut, fin]).prefetch_related('lignes')
                       if sum((l.debit for l in e.lignes.all()), ZERO) != sum((l.credit for l in e.lignes.all()), ZERO)]
@@ -594,6 +597,8 @@ def controle(debut, fin, params):
                'Ne devrait jamais arriver : à signaler.'),
         _ligne('Paiements sans session de caisse', sans_session, _etat(sans_session),
                'Paiements antérieurs aux sessions, ou anomalie.'),
+        _ligne('Ventes comptoir pharmacie sans session de caisse', ventes_sans_session, _etat(ventes_sans_session),
+               'Ventes antérieures au rattachement aux sessions : non comptabilisées automatiquement.'),
         _ligne('Sessions des jours passés encore ouvertes', ouvertes, _etat(ouvertes),
                'À clôturer (d\'office si besoin).', lien=reverse('comptabilite:journees')),
         _ligne('Points journaliers de caisse non validés', a_valider, _etat(a_valider),

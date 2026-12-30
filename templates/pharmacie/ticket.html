@@ -64,7 +64,7 @@
         <div class="ticket-label">Mode de paiement</div>
         <div style="font-weight:600;">
           {% if vente.mode_paiement == 'especes' %}<i class="bi bi-cash-coin" style="color:var(--ph-600);"></i> Espèces
-          {% elif vente.mode_paiement == 'mobile_money' %}<i class="bi bi-phone" style="color:var(--ph-600);"></i> Mobile Money
+          {% elif vente.mode_paiement == 'mobile_money' %}<i class="bi bi-phone" style="color:var(--ph-600);"></i> Mobile Money{% if vente.operateur %} — {{ vente.operateur.libelle }}{% endif %}{% if vente.reference %}<div style="font-size:11px;font-weight:400;color:var(--ph-muted);">Transaction {{ vente.reference }}</div>{% endif %}
           {% else %}<i class="bi bi-shield-check" style="color:var(--ph-600);"></i> Assurance{% endif %}
         </div>
       </div>

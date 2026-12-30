@@ -148,6 +148,13 @@
 }
 .ph-panier-total-sub { font-size: 10.5px; font-weight: 500; color: var(--ph-muted); text-transform: none; margin-top: 2px; }
 #btn-valider-vente:disabled { opacity: .5; cursor: not-allowed; }
+.ph-mm-champs { display: none; flex-direction: column; gap: 8px; margin-top: 10px; }
+.ph-mm-champs.visible { display: flex; }
+.ph-mm-champs select, .ph-mm-champs input {
+  border: none; border-bottom: 1.5px solid rgba(0,0,0,.15); background: transparent;
+  padding: 5px 4px; font-size: 12.5px; width: 100%; font-family: inherit; color: var(--ph-text);
+}
+.ph-mm-champs select:focus, .ph-mm-champs input:focus { outline: none; border-bottom-color: var(--ph-500); }
 .lot-badge { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:600; font-family: var(--font-mono); padding:2px 7px; border-radius:4px; border:1px solid; white-space:nowrap; }
 .lot-ok      { background:rgba(var(--teal-600-rgb), .08); color:var(--accent-text); border-color:rgba(var(--teal-600-rgb), .2); }
 .lot-bientot { background:rgba(var(--amber-rgb),.1); color:var(--amber-text); border-color:rgba(var(--amber-rgb),.3); }
@@ -185,6 +192,18 @@
     </a>
     {% endif %}
   </div>
+</div>
+
+<!-- Session de caisse : la vente entre dans la pochette de la caissière -->
+<div style="margin:12px 32px 0;padding:8px 16px;border-radius:6px;font-size:12.5px;
+  {% if session_caisse %}background:var(--ph-50);color:var(--accent-text-soft);border:1px solid var(--ph-200);
+  {% else %}background:rgba(var(--rose-rgb),.1);color:var(--rose-text);border:1px solid rgba(var(--rose-rgb),.2);{% endif %}">
+  {% if session_caisse %}
+  <i class="bi bi-safe"></i> Ventes encaissées dans votre session <b>{{ session_caisse.numero }}</b> — {{ session_caisse.caisse.nom }} : elles figureront dans votre point de caisse.
+  {% else %}
+  <i class="bi bi-exclamation-triangle-fill"></i> {{ message_sans_session }}
+  <a href="{% url 'comptabilite:ma_caisse' %}" style="color:inherit;font-weight:700;">Ouvrir ma caisse</a>
+  {% endif %}
 </div>
 
 <!-- Messages -->
@@ -335,16 +354,31 @@
         <div style="font-size:10.5px;font-weight:700;color:var(--ph-muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px;">Mode de paiement</div>
         <div class="ph-mode-group">
           <div class="ph-mode-btn">
-            <input type="radio" name="mode_paiement" id="mode_especes" value="especes" checked>
+            <input type="radio" name="mode_paiement" id="mode_especes" value="especes"{% if saisie.mode_paiement != 'mobile_money' and saisie.mode_paiement != 'assurance' %} checked{% endif %}>
             <label for="mode_especes"><i class="bi bi-cash-coin"></i> Espèces</label>
           </div>
           <div class="ph-mode-btn">
-            <input type="radio" name="mode_paiement" id="mode_mobile" value="mobile_money">
+            <input type="radio" name="mode_paiement" id="mode_mobile" value="mobile_money"{% if saisie.mode_paiement == 'mobile_money' %} checked{% endif %}>
             <label for="mode_mobile"><i class="bi bi-phone"></i> Mobile</label>
           </div>
           <div class="ph-mode-btn">
-            <input type="radio" name="mode_paiement" id="mode_assurance" value="assurance">
+            <input type="radio" name="mode_paiement" id="mode_assurance" value="assurance"{% if saisie.mode_paiement == 'assurance' %} checked{% endif %}>
             <label for="mode_assurance"><i class="bi bi-shield-check"></i> Assurance</label>
+          </div>
+        </div>
+        <div class="ph-mm-champs" id="mm-champs">
+          <div>
+            <div style="font-size:10.5px;font-weight:700;color:var(--ph-muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">Opérateur <span style="color:var(--rose-text);">*</span></div>
+            <select name="pay_operateur" id="mm-operateur">
+              <option value="">— Choisir l'opérateur —</option>
+              {% for o in operateurs_mobile %}
+              <option value="{{ o.pk }}"{% if saisie.pay_operateur == o.pk|stringformat:'s' %} selected{% endif %}>{{ o.libelle }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <div style="font-size:10.5px;font-weight:700;color:var(--ph-muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">N° de transaction</div>
+            <input type="text" name="pay_transaction" id="mm-transaction" value="{{ saisie.pay_transaction|default:'' }}" placeholder="Facultatif" autocomplete="off">
           </div>
         </div>
       </div>
@@ -370,6 +404,13 @@
 <script>
 (function () {
   var panier = {};  // { pk: {nom, prix, stockMax, unite, qte} }
+  var SESSION_OUVERTE = {% if session_caisse %}true{% else %}false{% endif %};
+  var mmChamps    = document.getElementById('mm-champs');
+  var mmOperateur = document.getElementById('mm-operateur');
+  function modeMobile() {
+    var r = document.querySelector('input[name="mode_paiement"]:checked');
+    return !!r && r.value === 'mobile_money';
+  }
 
   var tbody          = document.getElementById('produits-tbody');
   var rechercheInput  = document.getElementById('recherche-produit');
@@ -569,7 +610,7 @@
       panierSousTotal.textContent = '0 F';
       panierLignesInfo.textContent = '0 produit';
     }
-    btnValider.disabled = pks.length === 0;
+    btnValider.disabled = pks.length === 0 || !SESSION_OUVERTE || (modeMobile() && !mmOperateur.value);
     majStockRestant();
   }
 
@@ -604,6 +645,20 @@
   });
 
   btnVider.addEventListener('click', viderPanier);
+
+  /* ── Mobile Money : opérateur obligatoire ── */
+  document.querySelectorAll('input[name="mode_paiement"]').forEach(function (r) {
+    r.addEventListener('change', majModePaiement);
+  });
+  mmOperateur.addEventListener('change', majModePaiement);
+  function majModePaiement() {
+    var mobile = modeMobile();
+    mmChamps.classList.toggle('visible', mobile);
+    mmOperateur.required = mobile;
+    rendrePanier();
+  }
+  mmChamps.classList.toggle('visible', modeMobile());
+  mmOperateur.required = modeMobile();
 
   rendrePanier();
 })();

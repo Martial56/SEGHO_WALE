@@ -10,6 +10,7 @@ régularisations…) se saisissent à la main.
 |-------------------------------|---------------|-------------------------------|-------------------------------|
 | Facture émise / payée         | VTE           | Patient (+ tiers payant), remises | Produit selon la nature de chaque ligne (prix plein) |
 | Paiement                      | caisse / MM / BQ | Trésorerie du mode         | Patient                       |
+| Vente comptoir pharmacie      | caisse (journée) | Trésorerie du mode, remise | Produit (prix plein)          |
 | Avoir (annulation)            | VTE           | inverse de la facture         |                               |
 | Remboursement                 | caisse / MM / BQ | Patient                    | Trésorerie                    |
 | Sortie de caisse payée        | caisse        | Compte de charge du motif     | Caisse                        |
@@ -389,6 +390,41 @@ def ecriture_paiement(paiement):
                           centre=paiement.centre)
 
 
+def lignes_de_vente_pharmacie(vente, caisse):
+    """Lignes d'une vente au comptoir de la pharmacie : encaissée sur le
+    champ, sans facture ni patient, elle va directement de la trésorerie aux
+    produits (prix plein), la remise à part."""
+    par_famille = comptes_de_vente()
+    produits = {}
+    for ligne in vente.lignes.all():
+        brut = (ligne.quantite * ligne.prix_unitaire).quantize(Decimal('0.01'))
+        # Une ligne de vente porte toujours un produit : nature « pharmacie »
+        # à défaut d'un compte désigné pour sa famille ou son type.
+        c = compte_de_vente(ligne, None, par_famille)
+        produits[c] = produits.get(c, ZERO) + brut
+    remise = sum(produits.values(), ZERO) - vente.montant_net
+    if vente.operateur_id:
+        tresorerie = vente.operateur.compte      # Mobile Money : le compte de l'opérateur
+    else:
+        tresorerie, _ = _tresorerie(vente.mode_paiement, caisse)
+    nom = 'Ventes comptoir pharmacie'
+    lignes = []
+    if vente.montant_net:
+        lignes.append((tresorerie, None, vente.montant_net, ZERO, nom))
+    if remise > 0:
+        lignes.append((compte('remise'), 'Remise — vente comptoir pharmacie', remise, ZERO, nom))
+    for c, montant in produits.items():
+        lignes.append((c, None, ZERO, montant, nom))
+    return lignes
+
+
+def _ventes_pharmacie_de_la_journee(journee):
+    from pharmacie.models import VentePharmacie
+    return (VentePharmacie.objects.filter(session__journee=journee, statut='payee')
+            .select_related('operateur__compte').prefetch_related('lignes__produit')
+            .order_by('date_vente', 'pk'))
+
+
 # ─── Journée de caisse : une seule écriture (schéma de l'expert-comptable) ─────
 #
 # Comme dans Sage, une journée de caisse est passée d'une seule écriture dans
@@ -398,7 +434,9 @@ def ecriture_paiement(paiement):
 # par mode. Ce qui n'est pas encore payé reste au débit du client de la caisse
 # (et des assureurs pour leur part) ; un règlement d'une facture vendue un autre
 # jour solde ce client. Les factures et paiements qui ont déjà leur propre
-# écriture (générée avant ce schéma) n'y sont pas repris.
+# écriture (générée avant ce schéma) n'y sont pas repris. Les ventes au
+# comptoir de la pharmacie encaissées dans les sessions du jour y entrent
+# aussi : argent reçu au débit, produits au crédit.
 
 def journee_comptabilisable(journee):
     """Journée dont le contrôleur a validé le point journalier."""
@@ -475,6 +513,8 @@ def lignes_de_journee(journee):
                                                  'operateur__compte').order_by('date_paiement', 'pk')):
         if f'paiement:{p.pk}' not in deja:
             brutes += lignes_de_paiement(p)[0]
+    for v in _ventes_pharmacie_de_la_journee(journee):
+        brutes += lignes_de_vente_pharmacie(v, journee.caisse)
     # Sur un compte de tiers sans compte tiers désigné (assureur, caisse non
     # rattachée), le nom reste : chacun garde sa ligne.
     soldes, comptes, tiers = {}, {}, {}

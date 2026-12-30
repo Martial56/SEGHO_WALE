@@ -66,6 +66,12 @@
     </table>
   </div>
 
+  {% if doc.ventes_pharmacie %}
+  <div class="cpt-card">
+    <h2>Ventes comptoir pharmacie reprises — {{ doc.ventes_pharmacie|length }}</h2>
+    <div class="cpt-note">{% for v in doc.ventes_pharmacie %}{{ v.numero }} ({{ v.get_mode_paiement_display }}, {{ v.montant_net|floatformat:0|intcomma }} F){% if not forloop.last %} · {% endif %}{% endfor %}</div>
+  </div>
+  {% endif %}
   {% if doc.factures %}
   <div class="cpt-card">
     <h2>Factures reprises — {{ doc.factures|length }}</h2>

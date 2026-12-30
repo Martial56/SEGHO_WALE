@@ -61,7 +61,7 @@
           <td class="dv-num">{{ d.numero_client|default:'—' }}</td>
           <td>{{ d.intitule_client }}</td>
           <td>{{ d.representant|upper }}</td>
-          <td class="num">{{ d.nb_factures }}</td>
+          <td class="num">{{ d.nb_factures }}{% if d.nb_ventes_pharmacie %} <span class="cpt-note" title="Ventes comptoir pharmacie">+ {{ d.nb_ventes_pharmacie }} vente{{ d.nb_ventes_pharmacie|pluralize }} ph.</span>{% endif %}</td>
           <td class="num">{{ d.total|floatformat:0|intcomma }}</td>
         </tr>
         {% empty %}

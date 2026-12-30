@@ -197,6 +197,19 @@ class VentePharmacie(models.Model):
     statut        = models.CharField(max_length=20, choices=STATUTS, default='payee')
     notes         = models.TextField(blank=True)
     cree_par      = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='ventes_pharmacie')
+    # Session de la caissière qui a encaissé la vente : l'argent entre dans sa
+    # pochette et doit figurer dans son point de caisse (comptabilite.caisse.
+    # resume_session). PROTECT : une session ne disparaît pas sous ses ventes.
+    session       = models.ForeignKey('comptabilite.SessionCaissiere', on_delete=models.PROTECT,
+                                      null=True, blank=True, related_name='ventes_pharmacie')
+    # Mobile Money : l'opérateur (Wave, Orange Money, MoMo…) dit sur quel
+    # compte marchand l'argent est arrivé, comme pour Paiement.operateur ; le
+    # n° de transaction (facultatif) empêche de compter deux fois le même.
+    operateur     = models.ForeignKey('comptabilite.CompteTresorerie', on_delete=models.PROTECT,
+                                      null=True, blank=True, related_name='ventes_pharmacie',
+                                      verbose_name="Opérateur Mobile Money",
+                                      limit_choices_to={'type': 'mobile_money'})
+    reference     = models.CharField("N° de transaction", max_length=100, blank=True)
 
     def save(self, *args, **kwargs):
         if not self.numero:

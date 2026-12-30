@@ -148,7 +148,8 @@ def ouvrir_session(user, caisse, fonds_initial):
 # ─── Résumer ───────────────────────────────────────────────────────────────────
 
 def mode_detaille(paiement, libelles_modes):
-    """(clé, libellé) du mode d'un paiement, le Mobile Money détaillé par
+    """(clé, libellé) du mode d'un paiement (ou d'une vente au comptoir de la
+    pharmacie, qui porte les mêmes champs), le Mobile Money détaillé par
     opérateur : « Mobile Money — Wave », « Mobile Money — Orange Money »…"""
     libelle = libelles_modes.get(paiement.mode_paiement, paiement.mode_paiement)
     if paiement.mode_paiement != 'mobile_money':
@@ -156,6 +157,9 @@ def mode_detaille(paiement, libelles_modes):
     if paiement.operateur_id:
         return f'mobile_money:{paiement.operateur_id}', f'{libelle} — {paiement.operateur.libelle}'
     return 'mobile_money:', f'{libelle} (opérateur non précisé)'
+
+
+NATURE_VENTE_PHARMACIE = 'Ventes comptoir pharmacie'
 
 
 def resume_session(session):
@@ -166,7 +170,8 @@ def resume_session(session):
     remboursement d'une facture annulée sort de la pochette de la personne qui
     rend l'argent (voir `Avoir.session`), pas de celle qui l'avait encaissé.
     Les autres modes (Mobile Money, chèque, virement…) sont listés à part : ils
-    ne sont pas dans la pochette.
+    ne sont pas dans la pochette. Les ventes au comptoir de la pharmacie
+    encaissées dans la session comptent comme des encaissements.
     """
     from facturation.models import Facture, Paiement
     from .models import Avoir, SortieCaisse
@@ -188,6 +193,24 @@ def resume_session(session):
         if p.mode_paiement == 'especes':
             especes += p.montant
 
+    # Ventes au comptoir de la pharmacie : encaissées par la caissière sans
+    # facture, elles entrent dans la même pochette. Une vente annulée a rendu
+    # son argent avant la clôture : elle ne compte plus.
+    from pharmacie.models import VentePharmacie
+    ventes_pharmacie = list(VentePharmacie.objects.filter(session=session, statut='payee')
+                            .select_related('operateur').prefetch_related('lignes__produit')
+                            .order_by('date_vente'))
+    for v in ventes_pharmacie:
+        # Même détail que les paiements : « Mobile Money — Wave »…
+        cle, libelle = mode_detaille(v, libelles_modes)
+        ligne = par_mode.setdefault(cle, {'code': v.mode_paiement, 'libelle': libelle,
+                                          'montant': ZERO, 'nb': 0})
+        ligne['montant'] += v.montant_net
+        ligne['nb'] += 1
+        par_nature[NATURE_VENTE_PHARMACIE] = par_nature.get(NATURE_VENTE_PHARMACIE, ZERO) + v.montant_net
+        if v.mode_paiement == 'especes':
+            especes += v.montant_net
+
     avoirs = list(Avoir.all_objects.filter(session=session)
                   .select_related('facture__patient').order_by('date_creation'))
     rembourse = sum((a.montant_rembourse for a in avoirs if a.mode_remboursement == 'especes'), ZERO)
@@ -202,7 +225,9 @@ def resume_session(session):
     autres = sum((m['montant'] for m in modes if m['code'] != 'especes'), ZERO)
     return {
         'paiements': paiements,
-        'nb_paiements': len(paiements),
+        'ventes_pharmacie': ventes_pharmacie,
+        'total_ventes_pharmacie': sum((v.montant_net for v in ventes_pharmacie), ZERO),
+        'nb_paiements': len(paiements) + len(ventes_pharmacie),
         'total_encaisse': especes + autres,
         'par_mode': modes,
         'par_nature': sorted(par_nature.items(), key=lambda kv: -kv[1]),

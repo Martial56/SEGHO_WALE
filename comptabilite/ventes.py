@@ -5,7 +5,9 @@ Un document (type FA) par session de caissière clôturée : le client est la
 caisse, le représentant la caissière, les lignes celles des factures
 encaissées dans la session. Une facture payée en plusieurs fois appartient à
 la session de son premier encaissement, pour ne jamais être vendue deux
-fois ; une facture annulée n'est plus une vente.
+fois ; une facture annulée n'est plus une vente. Les ventes au comptoir de
+la pharmacie encaissées dans la session (sans facture) s'y ajoutent ; une
+vente annulée n'en est plus une.
 
 Le statut suit le circuit de la journée de caisse :
 « En attente du contrôle » tant que le contrôleur n'a pas validé le point
@@ -42,6 +44,16 @@ def _factures_par_session(sessions):
     for facture_id, session_id in _premiere_session(vivantes).items():
         if session_id in resultat:
             resultat[session_id].append(facture_id)
+    return resultat
+
+
+def ventes_pharmacie_par_session(sessions):
+    """{session_id: [VentePharmacie]} des ventes au comptoir payées de chaque session."""
+    from pharmacie.models import VentePharmacie
+    resultat = {s.pk: [] for s in sessions}
+    for v in (VentePharmacie.objects.filter(session_id__in=list(resultat), statut='payee')
+              .prefetch_related('lignes__produit').order_by('date_vente', 'pk')):
+        resultat[v.session_id].append(v)
     return resultat
 
 
@@ -84,6 +96,7 @@ def documents(debut, fin, caisse=None, statut=None):
     if caisse:
         sessions = [s for s in sessions if s.journee.caisse_id == caisse.pk]
     factures = _factures_par_session(sessions)
+    ventes = ventes_pharmacie_par_session(sessions)
     totaux = {}
     for l in LigneFacture.objects.filter(facture_id__in=[f for fs in factures.values() for f in fs]):
         totaux[l.facture_id] = totaux.get(l.facture_id, ZERO) + l.montant_ligne
@@ -99,7 +112,9 @@ def documents(debut, fin, caisse=None, statut=None):
             'piece': s.numero, 'date': s.journee.date_journee, 'caisse': s.journee.caisse,
             'numero_client': numero_client, 'intitule_client': intitule_client,
             'representant': s.nom_caissiere, 'nb_factures': len(factures[s.pk]),
-            'total': sum((totaux.get(f, ZERO) for f in factures[s.pk]), ZERO),
+            'nb_ventes_pharmacie': len(ventes[s.pk]),
+            'total': (sum((totaux.get(f, ZERO) for f in factures[s.pk]), ZERO)
+                      + sum((v.montant_net for v in ventes[s.pk]), ZERO)),
         })
     return resultat
 
@@ -129,7 +144,25 @@ def document(session):
                                'remise': l.remise, 'quantite': ZERO, 'montant': ZERO}
         regroupees[cle]['quantite'] += l.quantite
         regroupees[cle]['montant'] += l.montant_ligne
+    # Ventes au comptoir : leurs produits au prix plein, la remise (globale à
+    # la vente) sur une ligne à part.
+    ventes = ventes_pharmacie_par_session([session])[session.pk]
+    remises_comptoir = ZERO
+    for v in ventes:
+        for l in v.lignes.all():
+            cle = (l.produit.code or '', l.produit.nom, l.prix_unitaire, ZERO)
+            if cle not in regroupees:
+                regroupees[cle] = {'reference': l.produit.code or '', 'designation': l.produit.nom,
+                                   'prix_unitaire': l.prix_unitaire, 'remise': ZERO,
+                                   'quantite': ZERO, 'montant': ZERO}
+            regroupees[cle]['quantite'] += l.quantite
+            regroupees[cle]['montant'] += l.montant
+        remises_comptoir += v.montant_total - v.montant_net
     lignes = sorted(regroupees.values(), key=lambda x: (x['reference'] or '~', x['designation']))
+    if remises_comptoir:
+        lignes.append({'reference': '', 'designation': 'Remises ventes comptoir pharmacie',
+                       'prix_unitaire': -remises_comptoir, 'remise': ZERO,
+                       'quantite': Decimal('1'), 'montant': -remises_comptoir})
     etat = _statut(session, facture_ids)
     numero_client, intitule_client = _client(session.journee.caisse, _comptes_caisse())
     return {
@@ -139,4 +172,5 @@ def document(session):
         'representant': session.nom_caissiere, 'lignes': lignes,
         'total': sum((l['montant'] for l in lignes), ZERO),
         'factures': list(Facture.all_objects.filter(pk__in=facture_ids).select_related('patient').order_by('numero')),
+        'ventes_pharmacie': ventes,
     }

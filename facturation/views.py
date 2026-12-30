@@ -1086,7 +1086,13 @@ def _examens_non_payes(demande):
 def operateurs_mobile_money():
     """Comptes Mobile Money proposés à l'encaissement (Trésorerie → Comptes de trésorerie)."""
     from comptabilite.models import CompteTresorerie
-    return list(CompteTresorerie.objects.filter(type='mobile_money', actif=True).order_by('libelle'))
+    # Ordre d'affichage voulu à la caisse : Wave, Orange, MoMo, puis les autres.
+    ordre = ('wave', 'orange', 'momo')
+
+    def rang(compte):
+        nom = compte.libelle.lower()
+        return (next((i for i, mot in enumerate(ordre) if mot in nom), len(ordre)), nom)
+    return sorted(CompteTresorerie.objects.filter(type='mobile_money', actif=True), key=rang)
 
 
 def _operateur_mobile_money(POST):
@@ -1096,15 +1102,23 @@ def _operateur_mobile_money(POST):
         pk=POST.get('pay_operateur') or None, type='mobile_money', actif=True).first()
     if operateur is None:
         return None, '', "choisissez l'opérateur Mobile Money (Wave, Orange Money, MoMo…)."
+    # Le n° de transaction est facultatif ; quand il est saisi, le même n° ne
+    # paie pas deux fois : une capture d'écran présentée deux fois, ou un
+    # double clic, serait comptée en double.
     transaction_mm = (POST.get('pay_transaction') or '').strip()
     if not transaction_mm:
-        return None, '', f"saisissez le n° de la transaction {operateur.libelle}."
-    # Le même n° de transaction ne paie pas deux fois : une capture d'écran
-    # présentée deux fois, ou un double clic, serait comptée en double.
+        return operateur, '', ''
     deja = Paiement.all_objects.filter(operateur=operateur, reference__iexact=transaction_mm).first()
     if deja:
         return None, '', (f"la transaction {operateur.libelle} {transaction_mm} a déjà été enregistrée "
                           f"(paiement {deja.numero}).")
+    # La même transaction ne paie pas non plus une facture et une vente au
+    # comptoir de la pharmacie.
+    from pharmacie.models import VentePharmacie
+    vente = VentePharmacie.objects.filter(operateur=operateur, reference__iexact=transaction_mm).first()
+    if vente:
+        return None, '', (f"la transaction {operateur.libelle} {transaction_mm} a déjà été enregistrée "
+                          f"(vente pharmacie {vente.numero}).")
     return operateur, transaction_mm, ''
 
 

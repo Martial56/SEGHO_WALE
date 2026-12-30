@@ -37,3 +37,25 @@
     {% else %}<div class="cpt-vide">Aucun encaissement.</div>{% endif %}
   </div>
 </div>
+
+{% if resume.ventes_pharmacie %}
+<div class="cpt-card">
+  <h2>Ventes comptoir pharmacie</h2>
+  <table class="cpt-table">
+    <thead><tr><th>Vente</th><th>Heure</th><th>Produits</th><th>Mode</th><th class="num">Remise</th><th class="num">Montant</th></tr></thead>
+    <tbody>
+      {% for v in resume.ventes_pharmacie %}
+      <tr>
+        <td>{{ v.numero }}</td>
+        <td>{{ v.date_vente|date:"H:i" }}</td>
+        <td>{% for l in v.lignes.all %}{{ l.produit.nom }} × {{ l.quantite|floatformat:0 }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+        <td>{{ v.get_mode_paiement_display }}{% if v.operateur %} — {{ v.operateur.libelle }}{% endif %}{% if v.reference %}<div class="cpt-note">{{ v.reference }}</div>{% endif %}</td>
+        <td class="num">{% if v.remise %}{{ v.remise|floatformat:0|intcomma }} F{% else %}—{% endif %}</td>
+        <td class="num">{{ v.montant_net|floatformat:0|intcomma }} F</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><td colspan="5">Total ({{ resume.ventes_pharmacie|length }} vente{{ resume.ventes_pharmacie|length|pluralize }})</td><td class="num">{{ resume.total_ventes_pharmacie|floatformat:0|intcomma }} F</td></tr></tfoot>
+  </table>
+</div>
+{% endif %}

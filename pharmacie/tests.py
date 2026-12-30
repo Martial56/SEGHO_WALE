@@ -33,6 +33,17 @@ def _stock_pharmacie(pharmacie='wale_toumbokro', produit=None, quantite=Decimal(
     return sp
 
 
+def _session_caisse(user, fonds=Decimal('0')):
+    """Session de caisse ouverte pour `user` : une vente entre dans une pochette."""
+    from comptabilite import caisse as regles
+    from facturation.models import Caisse
+    user.user_permissions.add(Permission.objects.get(content_type__app_label='facturation',
+                                                     codename='can_encaisser'))
+    user = User.objects.get(pk=user.pk)
+    caisse = Caisse.objects.create(nom='Caisse pharmacie', code=f'PH{user.pk}')
+    return regles.ouvrir_session(user, caisse, fonds)
+
+
 def _groupe_user(username, groupe_nom):
     """Utilisateur membre d'un groupe — qui ne lui accorde aucun droit en soi.
 
@@ -193,8 +204,9 @@ class TestStockMovementViews(TestCase):
     def test_vente_diminue_stock_pharmacie_et_cree_mouvement(self):
         produit = _produit('VTE')
         sp = _stock_pharmacie('wale_toumbokro', produit, Decimal('10'))
-        _user_avec_permissions('u_vte', 'gerer_stock_pharmacie',
-                               'valider_vente_pharmacie')
+        user = _user_avec_permissions('u_vte', 'gerer_stock_pharmacie',
+                                      'valider_vente_pharmacie')
+        session = _session_caisse(user)
         client = Client()
         client.login(username='u_vte', password='x')
         resp = client.post(reverse('pharmacie_caisse', kwargs={'pharmacie': 'wale_toumbokro'}), {
@@ -204,6 +216,48 @@ class TestStockMovementViews(TestCase):
         sp.refresh_from_db()
         self.assertEqual(sp.quantite, Decimal('6'))
         self.assertTrue(MouvementPharmacie.objects.filter(produit=produit, type='vente').exists())
+        self.assertEqual(VentePharmacie.objects.get().session, session)
+
+    def test_vente_mobile_money_exige_l_operateur(self):
+        from comptabilite.models import CompteTresorerie
+        produit = _produit('VMM')
+        sp = _stock_pharmacie('wale_toumbokro', produit, Decimal('10'))
+        user = _user_avec_permissions('u_vmm', 'gerer_stock_pharmacie', 'valider_vente_pharmacie')
+        _session_caisse(user)
+        client = Client()
+        client.login(username='u_vmm', password='x')
+        url = reverse('pharmacie_caisse', kwargs={'pharmacie': 'wale_toumbokro'})
+        resp = client.post(url, {'mode_paiement': 'mobile_money', f'qte_{produit.pk}': '2'})
+        self.assertEqual(resp.status_code, 200)                       # refusée : pas d'opérateur
+        self.assertFalse(VentePharmacie.objects.exists())
+        sp.refresh_from_db()
+        self.assertEqual(sp.quantite, Decimal('10'))
+
+        wave = CompteTresorerie.objects.get(libelle='Wave')
+        resp = client.post(url, {'mode_paiement': 'mobile_money', 'pay_operateur': wave.pk,
+                                 'pay_transaction': 'WV-1', f'qte_{produit.pk}': '2'})
+        self.assertEqual(resp.status_code, 302)
+        vente = VentePharmacie.objects.get()
+        self.assertEqual((vente.operateur, vente.reference), (wave, 'WV-1'))
+
+        resp = client.post(url, {'mode_paiement': 'mobile_money', 'pay_operateur': wave.pk,
+                                 'pay_transaction': 'wv-1', f'qte_{produit.pk}': '2'})
+        self.assertEqual(resp.status_code, 200)                       # même transaction : refusée
+        self.assertEqual(VentePharmacie.objects.count(), 1)
+
+    def test_vente_refusee_sans_session_de_caisse(self):
+        produit = _produit('VSS')
+        sp = _stock_pharmacie('wale_toumbokro', produit, Decimal('10'))
+        _user_avec_permissions('u_vss', 'gerer_stock_pharmacie', 'valider_vente_pharmacie')
+        client = Client()
+        client.login(username='u_vss', password='x')
+        resp = client.post(reverse('pharmacie_caisse', kwargs={'pharmacie': 'wale_toumbokro'}), {
+            'mode_paiement': 'especes', f'qte_{produit.pk}': '4',
+        })
+        self.assertEqual(resp.status_code, 200)
+        sp.refresh_from_db()
+        self.assertEqual(sp.quantite, Decimal('10'))
+        self.assertFalse(VentePharmacie.objects.exists())
 
     def test_confirmation_livraison_augmente_stock_pharmacie(self):
         produit = _produit('LIV')
