@@ -1010,7 +1010,7 @@ class TestLeDepliageNeMelangePasLesDeuxVues(TestCase):
         ou même `[data-chemin`, condamnerait les deux autres.
         """
         from django.contrib.staticfiles import finders
-        source = open(finders.find('js/listing_groupes.js')).read()
+        source = open(finders.find('js/listing_groupes.js'), encoding='utf-8').read()
         self.assertNotIn(
             "document.querySelectorAll('[data-parent=", source,
             'les lignes sont de nouveau cherchées dans tout le document')

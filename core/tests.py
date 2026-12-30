@@ -758,7 +758,7 @@ class TestLaPaginationDesGroupes(TestCase):
         racine = pathlib.Path(__file__).resolve().parent.parent
         appels = 0
         for fichier in racine.glob('*/views.py'):
-            texte = fichier.read_text()
+            texte = fichier.read_text(encoding='utf-8')
             appels += texte.count('paginer_groupes(')
             self.assertNotIn("paginer_groupes(qs, dims, request.GET.get('page'))",
                              texte, f'{fichier.name} n\'envoie pas sa taille')
@@ -1185,7 +1185,7 @@ class TestLaListeRafraichieReprechargeSesGroupes(TestCase):
         from pathlib import Path
         from django.conf import settings
         for nom in self.GABARITS:
-            texte = Path(settings.BASE_DIR, nom).read_text()
+            texte = Path(settings.BASE_DIR, nom).read_text(encoding='utf-8')
             self.assertIn('window.lstfInit()', texte,
                           f'{nom} ne rafraîchit plus les filtres')
             self.assertIn('window.lstPrecharger()', texte,

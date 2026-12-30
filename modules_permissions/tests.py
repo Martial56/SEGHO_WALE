@@ -387,7 +387,7 @@ class TestChaqueMenuDuNavEstCochable(TestCase):
         from django.conf import settings
         codes = set()
         for gabarit in Path(settings.BASE_DIR, 'templates').rglob('*.html'):
-            codes.update(re.findall(self.MOTIF, gabarit.read_text()))
+            codes.update(re.findall(self.MOTIF, gabarit.read_text(encoding='utf-8')))
         return codes
 
     def _codes_en_base(self):
