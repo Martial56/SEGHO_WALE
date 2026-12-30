@@ -170,14 +170,34 @@ def facturation_list(request):
 def facture_create(request):
     from patients.models import Patient, RendezVous
     from services.models import Articleservice
-    from comptabilite.caisse import doit_ouvrir_sa_caisse
+    from comptabilite.caisse import peut_encaisser, session_ouverte, session_pour_encaisser
 
-    # Une facture au guichet s'encaisse dans la foulée : la caissière ouvre sa
-    # caisse avant. Les autres profils (accueil, médecins…) ne sont pas
-    # concernés — ils n'encaissent pas.
-    if doit_ouvrir_sa_caisse(request.user):
-        messages.info(request, "Ouvrez votre caisse avant de facturer.")
-        return redirect(f"{reverse('comptabilite:ouvrir')}?{urlencode({'next': request.get_full_path()})}")
+    # Une facture au guichet s'encaisse dans la foulée : qui peut encaisser
+    # — superutilisateurs compris — choisit d'abord sa caisse. Sans cela la
+    # facture naissait sans paiement (refusé faute de session) et la demande
+    # d'examen passait « Facturée » alors que rien n'était encaissé. Vérifié
+    # aussi à l'enregistrement : la session a pu être clôturée entre-temps
+    # dans un autre onglet. Les autres profils (accueil, médecins…) ne sont
+    # pas concernés — ils n'encaissent pas.
+    if peut_encaisser(request.user) and session_pour_encaisser(request.user) is None:
+        # Affiché dans une fenêtre à l'écran (base.html, extra_tags « popup ») :
+        # un toast qui s'efface seul passerait inaperçu.
+        popup = 'popup titre:Caisse%20obligatoire'
+        ancienne = session_ouverte(request.user)
+        if ancienne:
+            messages.error(request, (
+                f"Facturation impossible : votre session du {ancienne.journee.date_journee:%d/%m/%Y} sur "
+                f"{ancienne.caisse} n'est pas clôturée. Clôturez-la puis choisissez une caisse "
+                "avant toute facturation."), extra_tags=popup)
+            return redirect('comptabilite:session', pk=ancienne.pk)
+        messages.error(request, "Facturation impossible : choisissez obligatoirement une caisse "
+                                "(ouvrez votre session de caisse) avant toute facturation.",
+                       extra_tags=popup)
+        retour = request.get_full_path() if request.method == 'GET' else (request.META.get('HTTP_REFERER') or '')
+        url = reverse('comptabilite:ouvrir')
+        if retour:
+            url += '?' + urlencode({'next': retour})
+        return redirect(url)
 
     patient_pk = request.GET.get('patient') or request.POST.get('patient_id')
     patient    = get_object_or_404(Patient.all_objects, pk=patient_pk) if patient_pk else None

@@ -920,12 +920,18 @@ def laboratoire_create(request):
 @login_required(login_url='login')
 def laboratoire_detail(request, pk):
     from laboratoire.models import DemandeExamen
+    from laboratoire.signals import demande_reglee
 
     demande = get_object_or_404(DemandeExamen, pk=pk)
 
     if request.method == 'POST':
         action = request.POST.get('action')
-        if action == 'envoyer_labo' and demande.facture and demande.statut in DemandeExamen.STATUTS_AVANT_ENVOI:
+        if action == 'envoyer_labo' and demande.statut in DemandeExamen.STATUTS_AVANT_ENVOI and not demande_reglee(demande):
+            # Facture absente, ou créée sans encaissement : les examens ne sont
+            # pas payés, ils ne partent pas au laboratoire.
+            messages.error(request, "Les examens ne sont pas encore facturés : la facture "
+                                    "doit être réglée à la caisse avant l'envoi au laboratoire.")
+        elif action == 'envoyer_labo' and demande.statut in DemandeExamen.STATUTS_AVANT_ENVOI:
             from laboratoire.hprim.services import envoyer_demande
             try:
                 echange = envoyer_demande(demande)
@@ -963,6 +969,7 @@ def laboratoire_detail(request, pk):
     return render(request, 'laboratoire/detail_demande.html', {
         'demande': demande,
         'lignes': lignes,
+        'facture_reglee': demande_reglee(demande),
         'facture_url': f'/facturation/nouvelle/?patient={demande.patient_id}&demande={demande.pk}&back=/laboratoire/{demande.pk}/',
         'breadcrumb': [
             {'title': 'Accueil', 'url': '/'},

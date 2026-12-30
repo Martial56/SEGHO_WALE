@@ -139,6 +139,20 @@ class TestEncaissement(TestCase):
         self.awa = _caissiere('awa')
         self.mariam = _caissiere('mariam')
 
+    def test_facturation_impossible_sans_caisse_ouverte(self):
+        admin = User.objects.create_superuser('admin_fac', password='x')
+        patient = _patient()
+        url = reverse('facturation:create') + f'?patient={patient.pk}'
+        resp = _client(admin).get(url)
+        self.assertTrue(resp['Location'].startswith(reverse('comptabilite:ouvrir')))
+        resp = _client(admin).post(url, {'patient_id': patient.pk, 'type_facture': 'consultation',
+                                         'ligne_libelle_0': 'Consultation', 'ligne_prix_0': '5000',
+                                         'ligne_qte_0': '1', 'pay_montant': '5000', 'pay_mode': 'especes'},
+                                   follow=True)
+        self.assertFalse(Facture.objects.filter(patient=patient).exists())
+        self.assertContains(resp, 'choisissez obligatoirement une caisse')
+        self.assertContains(resp, 'extra: "popup titre:Caisse%20obligatoire"')   # fenêtre à l'écran
+
     def test_le_paiement_porte_la_session_et_la_caisse(self):
         session = regles.ouvrir_session(self.awa, self.caisse, Decimal('0'))
         facture = _facture()

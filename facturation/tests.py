@@ -1217,6 +1217,17 @@ class TestMonnaieARendre(TestCase):
 
 # ─── Le type de facture se déduit du contenu ───────────────────────────────────
 
+
+def _ouvrir_une_caisse(user):
+    """Session de caisse ouverte pour `user` : sans elle, qui peut encaisser
+    (superutilisateurs compris) ne peut plus facturer."""
+    from decimal import Decimal as _D
+    from comptabilite.caisse import ouvrir_session
+    from facturation.models import Caisse
+    caisse = Caisse.objects.create(nom=f'Caisse {user.username}', code=f'T{user.pk}')
+    return ouvrir_session(user, caisse, _D('0'))
+
+
 class TestTypeDeduitDesLignes(TestCase):
     """Une facture peut mélanger les natures, et son type suit ce qu'on y met.
 
@@ -1229,6 +1240,7 @@ class TestTypeDeduitDesLignes(TestCase):
     def setUp(self):
         self.patient = _patient('TYP')
         self.user = User.objects.create_superuser('su_typ', password='x')
+        _ouvrir_une_caisse(self.user)
         self.consultation = self._article('CS', 'Consultations', 'CONSULTATION ADULTE', 5000)
         self.soin = self._article('SN', 'Soins', 'PANSEMENT', 3000)
         self.radio = self._article('RD', 'Radiologies', 'ASP FACE', 12000)
@@ -1625,6 +1637,7 @@ class TestOngletActifDuModule(TestCase):
 
     def setUp(self):
         self.user = User.objects.create_superuser('su_nav', password='x')
+        _ouvrir_une_caisse(self.user)
         self.client = Client()
         self.client.force_login(self.user)
 
