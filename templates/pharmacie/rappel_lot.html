@@ -1,0 +1,322 @@
+{% extends 'pharmacie/base.html' %}
+{% load static %}
+
+{% block extra_ph_css %}
+<style>
+.rl-header {
+  position: sticky; top: 0; z-index: 200;
+  background: var(--ph-surface);
+  border-bottom: 1px solid var(--ph-border);
+  padding: 12px 32px;
+  display: flex; align-items: center; gap: 10px;
+}
+.rl-header-title {
+  font-size: 16px; font-weight: 800; color: var(--ph-text);
+  display: flex; align-items: center; gap: 8px;
+}
+.rl-header-title i { font-size: 18px; color: var(--accent, #4f9b4b); }
+
+/* ── Recherche ── */
+.rl-search {
+  margin: 20px 0 18px;
+  background: var(--ph-surface);
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(var(--ph-700-rgb),.08);
+  padding: 16px 20px;
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px;
+}
+.rl-field { display: flex; flex-direction: column; gap: 4px; }
+.rl-field label {
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .4px; color: var(--ph-muted);
+}
+.rl-field input, .rl-field select {
+  height: 36px; padding: 0 12px; font-size: 13px;
+  border: 1px solid var(--ph-border); border-radius: 8px;
+  background: var(--ph-surface); color: var(--ph-text);
+}
+.rl-field input { width: 240px; font-family: var(--font-mono); font-weight: 600; }
+.rl-field select { min-width: 220px; }
+.rl-btn {
+  height: 36px; padding: 0 16px; border-radius: 8px; border: none;
+  font-size: 13px; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+}
+.rl-btn-primary { background: var(--accent, #4f9b4b); color: #fff; }
+.rl-btn-ghost {
+  background: transparent; color: var(--ph-text);
+  border: 1px solid var(--ph-border);
+}
+.rl-btn-ghost:hover { background: rgba(var(--ph-700-rgb),.06); }
+
+/* ── Chiffres clés ── */
+.rl-stats {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 14px; margin-bottom: 18px;
+}
+.rl-stat {
+  background: var(--ph-surface); border-radius: 10px;
+  border: 1px solid var(--ph-border);
+  padding: 14px 18px; display: flex; flex-direction: column; gap: 4px;
+}
+.rl-stat-label {
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .4px; color: var(--ph-muted);
+}
+.rl-stat-value { font-size: 28px; font-weight: 900; line-height: 1; color: var(--ph-text); }
+.rl-stat-sub { font-size: 10.5px; color: var(--ph-muted); font-weight: 500; }
+.rl-stat-alerte .rl-stat-value { color: #c62828; }
+html[data-theme="dark"] .rl-stat-alerte .rl-stat-value { color: #ef9a9a; }
+
+/* ── Avertissement ── */
+.rl-warn {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 12px 16px; margin-bottom: 18px; border-radius: 10px;
+  background: rgba(var(--amber-rgb),.12);
+  border: 1px solid rgba(var(--amber-rgb),.35);
+  color: var(--amber-text); font-size: 12.5px; line-height: 1.5;
+}
+.rl-warn i { font-size: 16px; margin-top: 1px; }
+
+/* ── Tableaux ── */
+.rl-table-wrap {
+  border-radius: 12px; overflow: hidden; margin-bottom: 18px;
+  box-shadow: 0 2px 12px rgba(var(--ph-700-rgb),.08);
+  background: var(--ph-surface);
+}
+.rl-table-head {
+  padding: 12px 20px 12px 32px; border-bottom: 1px solid var(--ph-border);
+  display: flex; align-items: center; gap: 8px;
+}
+.rl-table-head-title {
+  font-size: 13px; font-weight: 700; color: var(--ph-text);
+  border-left: 3px solid var(--accent, #4f9b4b); padding-left: 10px;
+  display: flex; align-items: center; gap: 7px;
+}
+.rl-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.rl-table thead tr {
+  background: rgba(var(--ph-700-rgb),.05);
+  border-bottom: 2px solid var(--ph-border);
+}
+.rl-table thead th {
+  padding: 9px 14px; font-weight: 700; font-size: 10.5px;
+  text-transform: uppercase; letter-spacing: .4px;
+  color: var(--ph-muted); text-align: left; white-space: nowrap;
+}
+.rl-table tbody tr { border-bottom: 1px solid var(--ph-border); }
+.rl-table tbody td { padding: 8px 14px; vertical-align: middle; color: var(--ph-text); }
+.rl-table tbody tr.rl-annulee td { opacity: .55; }
+.rl-lot { font-family: var(--font-mono); font-size: 12px; font-weight: 700; }
+.rl-muted { font-size: 10.5px; color: var(--ph-muted); }
+.rl-link { color: var(--ph-text); font-weight: 700; text-decoration: none; }
+.rl-link:hover { text-decoration: underline; }
+
+.rl-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 10px; border-radius: 20px;
+  font-size: 10.5px; font-weight: 700; white-space: nowrap;
+}
+.rl-badge-remis   { background: rgba(var(--ph-700-rgb),.08); color: var(--ph-text); }
+.rl-badge-annulee { background: rgba(var(--amber-rgb),.16); color: var(--amber-text); }
+.rl-badge-inconnu { background: rgba(198,40,40,.12); color: #c62828; }
+html[data-theme="dark"] .rl-badge-inconnu { color: #ef9a9a; }
+
+.rl-empty { padding: 56px 20px; text-align: center; color: var(--ph-muted); }
+.rl-empty i { font-size: 46px; display: block; margin-bottom: 12px; opacity: .5; }
+.rl-empty p { font-size: 13.5px; font-weight: 600; margin: 0 0 6px; }
+.rl-empty small { font-size: 12px; }
+
+.rl-print-title { display: none; }
+
+@media (max-width: 900px) { .rl-stats { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) {
+  .rl-header { padding: 10px 16px; }
+  .rl-field input, .rl-field select { width: 100%; min-width: 0; }
+}
+@media print {
+  .rl-header, .rl-search, .rl-no-print { display: none !important; }
+  .rl-print-title { display: block; font-size: 16px; font-weight: 800; margin: 0 0 12px; }
+  .rl-table-wrap { box-shadow: none; border: 1px solid #ccc; }
+  .rl-stat { border-color: #ccc; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+
+<div class="rl-header">
+  <div class="rl-header-title">
+    <i class="bi bi-upc-scan"></i>
+    Rappel de lot
+  </div>
+  <span style="margin-left:auto;font-size:11px;color:var(--ph-muted);font-weight:600;">
+    {{ label }} — au {{ today|date:"d/m/Y" }}
+  </span>
+</div>
+
+<div style="padding: 0 0 32px;">
+
+  <form method="get" class="rl-search">
+    <div class="rl-field">
+      <label for="rl-lot">N° de lot</label>
+      <input type="text" id="rl-lot" name="lot" value="{{ q }}" list="rl-lots-connus"
+             placeholder="ex. A2381" autocomplete="off" required autofocus>
+      <datalist id="rl-lots-connus">
+        {% for n in numeros_connus %}<option value="{{ n }}">{% endfor %}
+      </datalist>
+    </div>
+    <div class="rl-field">
+      <label for="rl-produit">Produit (facultatif)</label>
+      <select id="rl-produit" name="produit_id">
+        <option value="">Tous les produits</option>
+        {% for pk, nom in produits %}
+        <option value="{{ pk }}" {% if pk == produit_id %}selected{% endif %}>{{ nom }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="rl-btn rl-btn-primary"><i class="bi bi-search"></i> Rechercher</button>
+    {% if q %}
+    <div style="margin-left:auto;display:flex;gap:8px;">
+      <a class="rl-btn rl-btn-ghost" href="?lot={{ q|urlencode }}{% if produit_id %}&produit_id={{ produit_id }}{% endif %}&export=xlsx">
+        <i class="bi bi-file-earmark-excel"></i> Excel
+      </a>
+      <button type="button" class="rl-btn rl-btn-ghost" onclick="window.print()">
+        <i class="bi bi-printer"></i> Imprimer
+      </button>
+    </div>
+    {% endif %}
+  </form>
+
+  {% if not q %}
+  <div class="rl-table-wrap">
+    <div class="rl-empty">
+      <i class="bi bi-upc-scan"></i>
+      <p>Saisissez le numéro du lot rappelé.</p>
+      <small>La page liste les patients qui ont reçu ce lot, avec leurs téléphones,
+      et ce qu'il en reste en rayon à retirer.</small>
+    </div>
+  </div>
+  {% else %}
+
+  <div class="rl-print-title">Rappel du lot « {{ q }} » — {{ label }} — {{ today|date:"d/m/Y" }}</div>
+
+  <div class="rl-stats">
+    <div class="rl-stat">
+      <div class="rl-stat-label">Patients concernés</div>
+      <div class="rl-stat-value">{{ stats.patients }}</div>
+      <div class="rl-stat-sub">À prévenir</div>
+    </div>
+    <div class="rl-stat">
+      <div class="rl-stat-label">Quantité remise</div>
+      <div class="rl-stat-value">{{ stats.qte_sortie|floatformat:"-2" }}</div>
+      <div class="rl-stat-sub">Hors ventes annulées</div>
+    </div>
+    <div class="rl-stat {% if stats.sans_patient %}rl-stat-alerte{% endif %}">
+      <div class="rl-stat-label">Sans patient identifié</div>
+      <div class="rl-stat-value">{{ stats.sans_patient }}</div>
+      <div class="rl-stat-sub">Ventes au comptoir anonymes</div>
+    </div>
+    <div class="rl-stat {% if stats.qte_rayon %}rl-stat-alerte{% endif %}">
+      <div class="rl-stat-label">Encore en rayon</div>
+      <div class="rl-stat-value">{{ stats.qte_rayon|floatformat:"-2" }}</div>
+      <div class="rl-stat-sub">À retirer de la vente</div>
+    </div>
+  </div>
+
+  {% if nb_sans_lot %}
+  <div class="rl-warn">
+    <i class="bi bi-exclamation-triangle-fill"></i>
+    <div>
+      <strong>{{ qte_sans_lot|floatformat:"-2" }} unité(s) du même produit sont sorties sans lot connu</strong>
+      ({{ nb_sans_lot }} sortie{{ nb_sans_lot|pluralize }}), par exemple un stock importé sans détail de lot.
+      Les patients servis à ces occasions pourraient aussi avoir reçu ce lot : ils n'apparaissent pas ci-dessous.
+    </div>
+  </div>
+  {% endif %}
+
+  {% if lots_en_rayon %}
+  <div class="rl-table-wrap">
+    <div class="rl-table-head">
+      <div class="rl-table-head-title"><i class="bi bi-box-seam"></i> À retirer du rayon</div>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="rl-table">
+        <thead><tr><th>Produit</th><th>N° lot</th><th>Péremption</th><th>Quantité en rayon</th></tr></thead>
+        <tbody>
+          {% for lot in lots_en_rayon %}
+          <tr>
+            <td style="font-weight:700;">{{ lot.produit.nom }}</td>
+            <td><span class="rl-lot">{{ lot.numero_lot }}</span></td>
+            <td>{{ lot.date_peremption|date:"d/m/Y"|default:"—" }}</td>
+            <td style="font-weight:700;">{{ lot.quantite_actuelle|floatformat:"-2" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="rl-table-wrap">
+    <div class="rl-table-head">
+      <div class="rl-table-head-title">
+        <i class="bi bi-people-fill"></i> Patients ayant reçu ce lot
+        {% if sorties %}<span class="rl-muted" style="margin-left:4px;">({{ sorties|length }} sortie{{ sorties|length|pluralize }})</span>{% endif %}
+      </div>
+    </div>
+
+    {% if sorties %}
+    <div style="overflow-x:auto;">
+      <table class="rl-table">
+        <thead>
+          <tr>
+            <th>Date</th><th>Patient</th><th>Téléphone</th><th>Produit</th>
+            <th>N° lot</th><th>Qté</th><th>Origine</th><th>Statut</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in sorties %}
+          <tr {% if s.annulee %}class="rl-annulee"{% endif %}>
+            <td style="white-space:nowrap;">{{ s.date|date:"d/m/Y" }}<div class="rl-muted">{{ s.date|date:"H:i" }}</div></td>
+            <td>
+              {% if s.patient %}
+              <a class="rl-link rl-no-print-link" href="{% url 'patients:detail' s.patient.pk %}">{{ s.patient.nom }} {{ s.patient.prenoms }}</a>
+              <div class="rl-muted">{{ s.patient.code_patient }}</div>
+              {% else %}
+              <span class="rl-badge rl-badge-inconnu"><i class="bi bi-person-x"></i> Non identifié</span>
+              {% endif %}
+            </td>
+            <td style="white-space:nowrap;">
+              {% if s.patient %}{{ s.patient.telephone|default:"—" }}{% if s.patient.telephone2 %}<div class="rl-muted">{{ s.patient.telephone2 }}</div>{% endif %}{% else %}—{% endif %}
+            </td>
+            <td>{{ s.produit.nom }}</td>
+            <td>
+              <span class="rl-lot">{{ s.numero_lot }}</span>
+              {% if s.date_peremption %}<div class="rl-muted">exp. {{ s.date_peremption|date:"d/m/Y" }}</div>{% endif %}
+            </td>
+            <td style="font-weight:700;">{{ s.quantite|floatformat:"-2" }}</td>
+            <td>{{ s.get_origine_display }}<div class="rl-muted">{{ s.reference }}</div></td>
+            <td>
+              {% if s.annulee %}
+              <span class="rl-badge rl-badge-annulee"><i class="bi bi-arrow-counterclockwise"></i> Rendu</span>
+              {% else %}
+              <span class="rl-badge rl-badge-remis"><i class="bi bi-check2"></i> Remis</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="rl-empty">
+      <i class="bi bi-search"></i>
+      <p>Aucune sortie enregistrée pour un lot contenant « {{ q }} ».</p>
+      <small>La traçabilité ne couvre que les sorties faites depuis sa mise en place.</small>
+    </div>
+    {% endif %}
+  </div>
+
+  {% endif %}
+</div>
+{% endblock %}

@@ -22,7 +22,8 @@ ne concernent pas la pharmacie et sont ignorées.
 
 from django.db import transaction
 
-from .models import MouvementPharmacie, StockPharmacie
+from .lots import restituer_sorties, sortir_et_tracer
+from .models import MouvementPharmacie, SortieLot, StockPharmacie
 
 
 #: Type de mouvement des sorties faites par la facturation, distinct de la vente
@@ -127,6 +128,12 @@ def sortir_les_produits(facture, pharmacie, user=None):
             notes=f"Facture {facture.numero} — {ligne.libelle}",
             cree_par=user,
         )
+        # Les lots aussi : cette porte ne décomptait que le total, si bien que
+        # la somme des lots en rayon dépassait peu à peu le stock affiché.
+        sortir_et_tracer(
+            ligne.produit, pharmacie, ligne.quantite, origine=TYPE_SORTIE,
+            reference=facture.numero, patient=facture.patient, user=user,
+        )
         sortis += 1
     return sortis
 
@@ -156,4 +163,13 @@ def rendre_les_produits(facture, pharmacie, user=None):
             cree_par=user,
         )
         rendus += 1
+
+    # Les boîtes retrouvent leur lot d'origine. Une facture payée avant la
+    # traçabilité n'a pas de trace — et n'avait pas non plus décompté ses
+    # lots : il n'y a alors rien à leur rendre.
+    restituer_sorties(list(
+        SortieLot.objects.select_related('produit').filter(
+            pharmacie=pharmacie, origine=TYPE_SORTIE,
+            reference=facture.numero, annulee=False)
+    ))
     return rendus

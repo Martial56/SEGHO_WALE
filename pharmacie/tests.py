@@ -622,7 +622,7 @@ class TestToutesLesPagesDeLaPharmacie(TestCase):
             'pharmacie_demande', 'pharmacie_journal', 'pharmacie_caisse',
             'pharmacie_recette', 'pharmacie_rapport_journalier',
             'pharmacie_livraisons', 'pharmacie_alertes_reappro',
-            'pharmacie_peremptions', 'pharmacie_retours',
+            'pharmacie_peremptions', 'pharmacie_rappel_lot', 'pharmacie_retours',
             'pharmacie_inventaire_list', 'pharmacie_rapport_mensuel',
             'pharmacie_rapport_dispensation', 'pharmacie_comparaison',
             'pharmacie_import_stock_initial',
@@ -883,3 +883,186 @@ class TestListeDesOrdonnancesDitCeQuiSeraServi(TestCase):
             reponse,
             reverse('pharmacie_dispenser', args=['wale_toumbokro',
                                                  self.ordonnance.pk]))
+
+
+class TestTracabiliteDesLots(TestCase):
+    """Quel lot a été remis à quel patient.
+
+    Le décompte FEFO choisissait déjà le bon lot, mais la ligne remise au
+    patient ne gardait que « produit × quantité ». Un rappel de lot obligeait
+    alors à prévenir tous les patients servis de ce produit, ou aucun. Chaque
+    porte de sortie — dispensation, comptoir, caisse — laisse désormais une
+    `SortieLot` par lot touché, et une annulation rend les boîtes à leur lot.
+    """
+
+    PH = 'wale_toumbokro'
+
+    def setUp(self):
+        import datetime as dt
+        from centres.models import Centre
+        from patients.models import Patient
+        from .models import LotPharmacie
+
+        _reset_current_user()
+        centre = Centre.objects.get(code='TOUMBOKRO')
+        self.patient = Patient.objects.create(
+            nom='Traçé', prenoms='Patient', date_naissance='1990-06-01',
+            sexe='F', telephone='0700000099', centre=centre)
+        self.produit = _produit('_trace')
+        _stock_pharmacie(self.PH, self.produit, Decimal('23'))
+        today = timezone.now().date()
+        # A périme en premier : le FEFO doit le vider avant d'entamer B.
+        self.lot_a = LotPharmacie.objects.create(
+            pharmacie=self.PH, produit=self.produit, numero_lot='A2381',
+            date_peremption=today + dt.timedelta(days=60), quantite_actuelle=3)
+        self.lot_b = LotPharmacie.objects.create(
+            pharmacie=self.PH, produit=self.produit, numero_lot='B7720',
+            date_peremption=today + dt.timedelta(days=300), quantite_actuelle=20)
+
+        self.user = _user_avec_permissions(
+            'u_trace', 'gerer_stock_pharmacie', 'valider_vente_pharmacie',
+            centre_code='TOUMBOKRO')
+        self.client = Client()
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        _reset_current_user()
+
+    def _sorties(self, **filtres):
+        from .models import SortieLot
+        return {s.numero_lot: s for s in SortieLot.objects.filter(**filtres)}
+
+    def _qte_lot(self, lot):
+        lot.refresh_from_db()
+        return lot.quantite_actuelle
+
+    # ── Dispensation d'ordonnance ──────────────────────────────────────────
+
+    def test_la_dispensation_trace_chaque_lot_au_nom_du_patient(self):
+        from consultations.models import LigneOrdonnance, Ordonnance
+
+        ordonnance = Ordonnance.objects.create(patient=self.patient, statut='emise')
+        ligne_ord = LigneOrdonnance.objects.create(
+            ordonnance=ordonnance, produit=self.produit,
+            posologie='1 par jour', quantite=5)
+        facture = _facture_payee(ordonnance, self.patient,
+                                 [(self.produit, 5, ligne_ord)])
+
+        self.client.post(
+            reverse('pharmacie_dispenser', args=[self.PH, ordonnance.pk]),
+            {f'qte_{facture.lignes.first().pk}': '5'})
+
+        # 5 boîtes : les 3 du lot A, puis 2 du lot B.
+        sorties = self._sorties(origine='dispensation')
+        self.assertEqual(set(sorties), {'A2381', 'B7720'})
+        self.assertEqual(sorties['A2381'].quantite, Decimal('3'))
+        self.assertEqual(sorties['B7720'].quantite, Decimal('2'))
+        for s in sorties.values():
+            self.assertEqual(s.patient, self.patient)
+            self.assertEqual(s.reference, facture.numero)
+            self.assertIsNotNone(s.ligne_dispensation_id)
+        self.assertEqual(self._qte_lot(self.lot_a), 0)
+        self.assertEqual(self._qte_lot(self.lot_b), 18)
+
+    # ── Vente au comptoir ──────────────────────────────────────────────────
+
+    def test_la_vente_trace_le_lot_et_l_annulation_le_rend(self):
+        from .models import LotPharmacie, VentePharmacie
+
+        # Pas de vente au comptoir hors session de caisse ouverte.
+        _session_caisse(self.user)
+        self.client.post(reverse('pharmacie_caisse', args=[self.PH]), {
+            'mode_paiement': 'especes', f'qte_{self.produit.pk}': '2'})
+        vente = VentePharmacie.objects.get(pharmacie=self.PH)
+
+        sortie = self._sorties(origine='vente')['A2381']
+        self.assertEqual(sortie.quantite, Decimal('2'))
+        self.assertEqual(sortie.reference, vente.numero)
+        self.assertEqual(sortie.ligne_vente.vente, vente)
+        self.assertEqual(self._qte_lot(self.lot_a), 1)
+
+        self.client.post(reverse('pharmacie_annuler_vente', args=[self.PH, vente.pk]))
+
+        # Les boîtes retournent sur A, pas sur un lot « ANNULATION-… » sans
+        # péremption qui échapperait au contrôle.
+        self.assertEqual(self._qte_lot(self.lot_a), 3)
+        self.assertFalse(LotPharmacie.objects.filter(
+            numero_lot__startswith='ANNULATION-').exists())
+        sortie.refresh_from_db()
+        self.assertTrue(sortie.annulee)
+
+    # ── Facture payée en caisse (produit hors ordonnance) ──────────────────
+
+    def _facture_sans_ordonnance(self, quantite):
+        from facturation.models import Facture, LigneFacture
+        facture = Facture.objects.create(
+            patient=self.patient, type_facture='pharmacie', statut='payee',
+            montant_total=self.produit.prix_vente * quantite,
+            centre=self.patient.centre)
+        LigneFacture.objects.create(
+            facture=facture, produit=self.produit, libelle=self.produit.nom,
+            quantite=quantite, prix_unitaire=self.produit.prix_vente)
+        return facture
+
+    def test_la_caisse_decompte_enfin_les_lots_et_les_rend_a_l_annulation(self):
+        """Cette porte ne décomptait que le total : les lots en rayon
+        finissaient par dépasser le stock affiché."""
+        from .sorties import rendre_les_produits, sortir_les_produits
+
+        facture = self._facture_sans_ordonnance(4)
+        self.assertEqual(sortir_les_produits(facture, self.PH, self.user), 1)
+
+        self.assertEqual(self._qte_lot(self.lot_a), 0)
+        self.assertEqual(self._qte_lot(self.lot_b), 19)
+        sorties = self._sorties(origine='facture', reference=facture.numero)
+        self.assertEqual(sorties['A2381'].patient, self.patient)
+        self.assertEqual(sorties['B7720'].quantite, Decimal('1'))
+
+        rendre_les_produits(facture, self.PH, self.user)
+        self.assertEqual(self._qte_lot(self.lot_a), 3)
+        self.assertEqual(self._qte_lot(self.lot_b), 20)
+        self.assertTrue(all(s.annulee for s in self._sorties(
+            origine='facture', reference=facture.numero).values()))
+
+    def test_une_quantite_sans_lot_est_tracee_comme_lot_inconnu(self):
+        """Stock importé sans détail de lot : on sait au moins qu'on ne sait pas."""
+        from .sorties import sortir_les_produits
+
+        facture = self._facture_sans_ordonnance(25)   # 23 en lots… et 2 de plus
+        _stock_pharmacie(self.PH, self.produit, Decimal('30'))
+        sortir_les_produits(facture, self.PH, self.user)
+
+        sorties = self._sorties(origine='facture')
+        self.assertEqual(sorties[''].quantite, Decimal('2'))
+        self.assertIsNone(sorties[''].lot)
+
+    # ── L'écran de rappel ──────────────────────────────────────────────────
+
+    def test_le_rappel_liste_le_patient_et_son_telephone(self):
+        from .sorties import sortir_les_produits
+
+        sortir_les_produits(self._facture_sans_ordonnance(2), self.PH, self.user)
+
+        reponse = self.client.get(
+            reverse('pharmacie_rappel_lot', args=[self.PH]), {'lot': 'a238'})
+        self.assertEqual(reponse.status_code, 200)
+        self.assertEqual(reponse.context['stats']['patients'], 1)
+        self.assertContains(reponse, '0700000099')
+        # Il reste 1 boîte du lot A en rayon, à retirer.
+        self.assertEqual(reponse.context['stats']['qte_rayon'], Decimal('1'))
+
+        export = self.client.get(
+            reverse('pharmacie_rappel_lot', args=[self.PH]),
+            {'lot': 'A2381', 'export': 'xlsx'})
+        self.assertEqual(export.status_code, 200)
+        self.assertIn('spreadsheetml', export['Content-Type'])
+
+    def test_le_rappel_est_reserve_a_qui_gere_la_pharmacie(self):
+        """La page liste des patients et leurs numéros de téléphone."""
+        caissier = _user_avec_permissions(
+            'u_caisse_trace', 'valider_vente_pharmacie', centre_code='TOUMBOKRO')
+        client = Client()
+        client.force_login(caissier)
+        reponse = client.get(reverse('pharmacie_rappel_lot', args=[self.PH]),
+                             {'lot': 'A2381'})
+        self.assertEqual(reponse.status_code, 403)
