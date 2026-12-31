@@ -73,6 +73,13 @@ def poser(apps, schema_editor):
         ancien.delete()
 
 
+def verifier_contraintes(apps, schema_editor):
+    """Vérifie tout de suite les clés étrangères différées : PostgreSQL refuse
+    un ALTER TABLE tant que des vérifications sont en attente sur la table."""
+    if schema_editor.connection.vendor == 'postgresql':
+        schema_editor.execute('SET CONSTRAINTS ALL IMMEDIATE')
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -91,6 +98,7 @@ class Migration(migrations.Migration):
             field=models.CharField(choices=[('ventes', 'Ventes'), ('achats', 'Achats'), ('tresorerie', 'Trésorerie'), ('od', 'Général'), ('an', 'Situation')], max_length=12),
         ),
         migrations.RunPython(poser, migrations.RunPython.noop),
+        migrations.RunPython(verifier_contraintes, migrations.RunPython.noop),
         migrations.RemoveField(
             model_name='journal',
             name='caisse',
